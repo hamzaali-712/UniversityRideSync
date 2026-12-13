@@ -1,27 +1,34 @@
-const mongoose = require('mongoose');
-const { MongoMemoryServer } = require('mongodb-memory-server');
+const crypto = require('crypto');
+const { newDb, DataType } = require('pg-mem');
+const db = require('../../src/config/db');
 
-let mongoServer;
+let memPool = null;
 
 const connectDb = async () => {
-  mongoServer = await MongoMemoryServer.create();
-  const uri = mongoServer.getUri();
-  await mongoose.connect(uri);
-};
+  const mem = newDb({ autoCreateForeignKeyIndices: true });
+  mem.public.registerFunction({
+    name: 'gen_random_uuid',
+    returns: DataType.uuid,
+    implementation: () => crypto.randomUUID(),
+    impure: true,
+  });
 
-const closeDb = async () => {
-  await mongoose.disconnect();
-  if (mongoServer) {
-    await mongoServer.stop();
-  }
+  const pgAdapter = mem.adapters.createPg();
+  memPool = new pgAdapter.Pool();
+  db.setPool(memPool);
+  await db.ensureSchema();
 };
 
 const clearDb = async () => {
-  const collections = mongoose.connection.collections;
-  for (const key in collections) {
-    const collection = collections[key];
-    await collection.deleteMany({});
+  const tables = ['chat_messages', 'ratings', 'messages', 'ride_requests', 'rides', 'users'];
+  for (const table of tables) {
+    await db.query(`DELETE FROM ${table}`);
   }
+};
+
+const closeDb = async () => {
+  await db.disconnectDB();
+  memPool = null;
 };
 
 module.exports = {

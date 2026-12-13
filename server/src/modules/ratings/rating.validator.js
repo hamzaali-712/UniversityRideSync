@@ -1,18 +1,11 @@
 const Joi = require('joi');
-const { isValidObjectId } = require('mongoose');
 
-// Custom validation for MongoDB ObjectId
-const objectIdValidator = (value, helpers) => {
-  if (!isValidObjectId(value)) {
-    return helpers.error('any.invalid');
-  }
-  return value;
-};
+const uuidRule = Joi.string().uuid();
 
 const submitRatingSchema = Joi.object({
-  rateeId: Joi.string().custom(objectIdValidator, 'Object Id Validation').required().messages({
+  rateeId: uuidRule.required().messages({
     'any.required': 'Ratee ID is required',
-    'any.invalid': 'Invalid Ratee ID format',
+    'string.guid': 'Invalid Ratee ID format',
   }),
   score: Joi.number().integer().min(1).max(5).required().messages({
     'any.required': 'Score is required',
@@ -27,16 +20,16 @@ const submitRatingSchema = Joi.object({
 });
 
 const rideIdParamSchema = Joi.object({
-  rideId: Joi.string().custom(objectIdValidator, 'Object Id Validation').required().messages({
+  rideId: uuidRule.required().messages({
     'any.required': 'Ride ID is required',
-    'any.invalid': 'Invalid Ride ID format',
+    'string.guid': 'Invalid Ride ID format',
   }),
 });
 
 const userIdParamSchema = Joi.object({
-  userId: Joi.string().custom(objectIdValidator, 'Object Id Validation').required().messages({
+  userId: uuidRule.required().messages({
     'any.required': 'User ID is required',
-    'any.invalid': 'Invalid User ID format',
+    'string.guid': 'Invalid User ID format',
   }),
 });
 

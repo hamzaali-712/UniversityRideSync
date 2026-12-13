@@ -1,9 +1,8 @@
 const Joi = require('joi');
 
 const rideIdParamSchema = Joi.object({
-  rideId: Joi.string().hex().length(24).required().messages({
-    'string.hex': 'Invalid ride ID format',
-    'string.length': 'Invalid ride ID format',
+  rideId: Joi.string().uuid().required().messages({
+    'string.guid': 'Invalid ride ID format',
   }),
 });
 

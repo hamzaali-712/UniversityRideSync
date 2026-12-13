@@ -2,9 +2,9 @@ const express = require('express');
 const helmet = require('helmet');
 const cors = require('cors');
 const morgan = require('morgan');
-const mongoose = require('mongoose');
 
 const errorHandler = require('./middlewares/errorHandler');
+const { healthCheck } = require('./config/db');
 const { CLIENT_URL, ALLOWED_ORIGIN_PATTERNS, NODE_ENV } = require('./config/env');
 
 const authRoutes = require('./modules/auth/auth.routes');
@@ -16,7 +16,6 @@ const chatbotRoutes = require('./modules/chatbot/chatbot.routes');
 
 const app = express();
 
-// Render / reverse-proxy support so express-rate-limit uses real client IP
 app.set('trust proxy', 1);
 
 const allowedOrigins = (CLIENT_URL || '')
@@ -34,7 +33,6 @@ app.use(helmet());
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Allow server-to-server, healthchecks, and curl (no Origin header)
       if (!origin) return callback(null, true);
       if (allowedOrigins.includes(origin)) return callback(null, true);
       if (allowedPatterns.some((regex) => regex.test(origin))) return callback(null, true);
@@ -46,50 +44,12 @@ app.use(
 
 app.use(express.json({ limit: '10kb' }));
 
-/**
- * Recursively strips Mongo operator keys ($...) and dotted keys from objects/arrays
- * to neutralize NoSQL injection across Express 5 req.body, req.query, and req.params.
- */
-const sanitizeObject = (value) => {
-  if (Array.isArray(value)) {
-    return value.map(sanitizeObject);
-  }
-  if (value && typeof value === 'object') {
-    const clean = {};
-    for (const [k, v] of Object.entries(value)) {
-      if (k.startsWith('$') || k.includes('.')) continue;
-      clean[k] = sanitizeObject(v);
-    }
-    return clean;
-  }
-  return value;
-};
-
-app.use((req, res, next) => {
-  if (req.body && typeof req.body === 'object') {
-    req.body = sanitizeObject(req.body);
-  }
-  if (req.params && typeof req.params === 'object') {
-    req.params = sanitizeObject(req.params);
-  }
-  if (req.query && typeof req.query === 'object') {
-    const cleanQuery = sanitizeObject(req.query);
-    Object.defineProperty(req, 'query', {
-      value: cleanQuery,
-      writable: true,
-      enumerable: true,
-      configurable: true,
-    });
-  }
-  next();
-});
-
 if (NODE_ENV !== 'test') {
   app.use(morgan(NODE_ENV === 'production' ? 'combined' : 'dev'));
 }
 
-app.get('/health', (req, res) => {
-  const dbConnected = mongoose.connection.readyState === 1;
+app.get('/health', async (req, res) => {
+  const dbConnected = await healthCheck();
   const status = dbConnected ? 200 : 503;
   res.status(status).json({
     success: dbConnected,

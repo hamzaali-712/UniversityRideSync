@@ -25,15 +25,15 @@
     "helmet": "^8.2.0",
     "joi": "^18.2.3",
     "jsonwebtoken": "^9.0.3",
-    "mongoose": "^9.7.4",
     "morgan": "^1.11.0",
     "node-cron": "^4.6.0",
-    "nodemailer": "^9.0.3"
+    "nodemailer": "^9.0.3",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "jest": "^29.7.0",
-    "mongodb-memory-server": "^10.1.4",
     "nodemon": "^3.1.14",
+    "pg-mem": "^3.0.14",
     "supertest": "^7.0.0"
   }
 }

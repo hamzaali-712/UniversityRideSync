@@ -3,7 +3,12 @@ require('dotenv').config();
 const env = {
   NODE_ENV: process.env.NODE_ENV || 'development',
   PORT: Number(process.env.PORT) || 5000,
-  MONGO_URI: process.env.MONGO_URI,
+  DATABASE_URL:
+    process.env.DATABASE_URL ||
+    process.env.SUPABASE_POOLER_URL ||
+    process.env.SUPABASE_DIRECT_CONNECTION_STRING ||
+    '',
+  SUPABASE_URL: process.env.SUPABASE_URL || '',
   JWT_SECRET: process.env.JWT_SECRET,
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '15m',
   JWT_REFRESH_SECRET: process.env.JWT_REFRESH_SECRET,
@@ -22,7 +27,7 @@ const env = {
 };
 
 const validateEnv = () => {
-  const required = ['MONGO_URI', 'JWT_SECRET', 'JWT_REFRESH_SECRET'];
+  const required = ['DATABASE_URL', 'JWT_SECRET', 'JWT_REFRESH_SECRET'];
   if (env.NODE_ENV === 'production') {
     required.push('UNIVERSITY_EMAIL_DOMAIN');
   }

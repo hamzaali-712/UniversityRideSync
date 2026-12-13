@@ -264,12 +264,7 @@ const resetPassword = async ({ email, otp, newPassword }) => {
     throw new ApiError(400, 'Invalid reset code', ERROR.INVALID_OTP);
   }
 
-  user.password = newPassword;
-  user.resetOtp = undefined;
-  user.resetOtpExpiry = undefined;
-  user.resetOtpAttempts = 0;
-  user.refreshTokenHash = null;
-  await user.save();
+  await authRepository.updatePasswordAndClearReset(user._id, newPassword);
 
   return { message: 'Password updated successfully. Please log in with your new password.' };
 };
@@ -284,7 +279,7 @@ const login = async ({ email, password }) => {
     throw new ApiError(403, 'Please verify your university email before logging in', ERROR.EMAIL_NOT_VERIFIED);
   }
 
-  const passwordMatch = await user.comparePassword(password);
+  const passwordMatch = await bcrypt.compare(password, user.password);
   if (!passwordMatch) {
     throw new ApiError(401, 'Invalid email or password', ERROR.INVALID_CREDENTIALS);
   }

@@ -6,13 +6,14 @@ const errorHandler = (err, req, res, next) => {
   let error = err;
 
   if (!(error instanceof ApiError)) {
-    if (err.name === 'CastError') {
-      error = new ApiError(400, `Invalid ${err.path || 'identifier'} format`, ERROR.VALIDATION_ERROR);
-    } else if (err.name === 'ValidationError') {
-      const details = Object.values(err.errors || {}).map((e) => e.message);
-      error = new ApiError(400, 'Validation failed', ERROR.VALIDATION_ERROR, details);
-    } else if (err.code === 11000) {
+    if (err.code === '22P02') {
+      error = new ApiError(400, 'Invalid identifier format', ERROR.VALIDATION_ERROR);
+    } else if (err.code === '23505') {
       error = new ApiError(409, 'Resource already exists', ERROR.DUPLICATE_RESOURCE);
+    } else if (err.code === '23503') {
+      error = new ApiError(400, 'Referenced resource does not exist', ERROR.VALIDATION_ERROR);
+    } else if (err.code === '23514') {
+      error = new ApiError(400, 'Constraint validation failed', ERROR.VALIDATION_ERROR);
     } else if (err.name === 'JsonWebTokenError' || err.name === 'TokenExpiredError') {
       error = new ApiError(401, 'Invalid or expired token', ERROR.TOKEN_INVALID);
     } else {
