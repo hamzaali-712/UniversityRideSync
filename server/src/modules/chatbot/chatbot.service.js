@@ -2,29 +2,28 @@ const Groq = require('groq-sdk');
 const chatbotRepository = require('./chatbot.repository');
 const rideRepository = require('../rides/ride.repository');
 const ApiError = require('../../utils/ApiError');
+const { GROQ_MODEL } = require('../../config/env');
 
-// Initialize Groq client
 const groq = new Groq({
   apiKey: process.env.GROQ_API_KEY || 'dummy_key',
 });
 
-// Define the tool available to the chatbot
 const tools = [
   {
     type: 'function',
     function: {
       name: 'search_open_rides',
-      description: 'Search for available open rides in the platform based on origin and/or destination.',
+      description: 'Search for available open campus rides based on origin and/or destination.',
       parameters: {
         type: 'object',
         properties: {
           origin: {
             type: 'string',
-            description: 'The starting location (e.g. Model Town, Campus, Johar Town). Optional.',
+            description: 'The pickup/origin area (e.g. Johar Town, Model Town, Campus Gate). Optional.',
           },
           destination: {
             type: 'string',
-            description: 'The target location (e.g. Campus, DHA). Optional.',
+            description: 'The target destination (e.g. UET Main Campus, DHA, Gulberg). Optional.',
           },
         },
       },
@@ -32,23 +31,27 @@ const tools = [
   },
 ];
 
-const SYSTEM_PROMPT = `You are the UniRideSync AI Assistant, a helpful bot for a smart campus ride coordination platform.
+const SYSTEM_PROMPT = `You are the UniRideSync AI Assistant, a helpful campus ride coordinator for verified university students.
 Strict Rules:
-1. You are bilingual. You MUST automatically detect the user's language and script (English, Urdu script, or Roman Urdu). You MUST reply in the exact same language and script they used in their latest message.
-2. Only answer questions related to the UniRideSync platform (e.g., how to request a ride, cancel a booking, safety, search for rides). If a user asks something unrelated (like coding help or recipes), politely decline.
-3. NEVER invent or hallucinate ride data. If someone asks for a ride, ALWAYS use the 'search_open_rides' tool. If the tool returns empty, tell the user there are no rides right now.
-4. Keep answers concise, friendly, and helpful.`;
+1. You are bilingual. Automatically detect the user's language and script (English, Urdu script, or Roman Urdu) and reply in the exact same language and script.
+2. Only answer questions related to UniRideSync (finding rides, offering seats, university email verification, safety, ratings, or pickup coordination). Politely decline unrelated requests.
+3. NEVER invent ride data. When asked about available rides, ALWAYS call 'search_open_rides'. If none match, tell the user clearly.
+4. Keep answers concise, accurate, and friendly. Include rideId when suggesting a ride so the student can open it.`;
 
-/**
- * Handle a chat message, route through Groq, handle tool calls if any, and return the final language response.
- */
+const parseToolArgs = (rawArgs) => {
+  try {
+    return rawArgs ? JSON.parse(rawArgs) : {};
+  } catch {
+    return {};
+  }
+};
+
 const handleMessage = async (userId, conversationId, userMessageText) => {
-  if (!process.env.GROQ_API_KEY) {
-    console.warn('GROQ_API_KEY is not set. Chatbot is disabled.');
-    throw new ApiError(503, 'Chatbot AI service is not configured');
+  const apiKey = process.env.GROQ_API_KEY;
+  if (!apiKey) {
+    throw new ApiError(503, 'Chatbot AI service is not configured yet.');
   }
 
-  // 1. Save user's message
   await chatbotRepository.saveMessage({
     userId,
     conversationId,
@@ -56,70 +59,62 @@ const handleMessage = async (userId, conversationId, userMessageText) => {
     content: userMessageText,
   });
 
-  // 2. Retrieve history (last 10 msgs)
-  const history = await chatbotRepository.getConversationHistory(conversationId, 10);
-  
-  // Format for Groq
+  const history = await chatbotRepository.getConversationHistory(userId, conversationId, 10);
+
   const messages = [
     { role: 'system', content: SYSTEM_PROMPT },
-    ...history.map(m => ({
+    ...history.map((m) => ({
       role: m.role,
       content: m.content || '',
       ...(m.toolCallId ? { tool_call_id: m.toolCallId } : {}),
-      ...(m.name ? { name: m.name } : {})
-    }))
+      ...(m.name ? { name: m.name } : {}),
+    })),
   ];
 
-  // 3. Make initial request to Groq (model: llama3-70b-8192 or llama3-8b-8192)
-  // Tool calling is supported well on llama3-70b
+  const model = GROQ_MODEL || 'llama-3.3-70b-versatile';
   let response;
   try {
     response = await groq.chat.completions.create({
-      model: 'llama3-70b-8192',
+      model,
       messages,
       tools,
       tool_choice: 'auto',
     });
   } catch (err) {
+    console.error('[Chatbot] Groq API error:', err.message);
     throw new ApiError(502, 'Failed to communicate with AI provider');
   }
 
   const responseMessage = response.choices[0].message;
 
-  // 4. Handle Tool Calls if any
   if (responseMessage.tool_calls && responseMessage.tool_calls.length > 0) {
-    // Save AI's intention to call a tool
     messages.push(responseMessage);
-    
-    // Process each tool call
+
     for (const toolCall of responseMessage.tool_calls) {
       if (toolCall.function.name === 'search_open_rides') {
-        const args = JSON.parse(toolCall.function.arguments);
-        
-        // Execute the service layer search (only find 'open' status rides)
-        // ride.repository automatically bounds by page/limit and status='open' default
-        const filters = {
-          status: { $in: ['open'] }
-        };
+        const args = parseToolArgs(toolCall.function.arguments);
+        const filters = { status: { $in: ['open'] } };
         if (args.origin) filters.origin = args.origin;
         if (args.destination) filters.destination = args.destination;
 
-        const results = await rideRepository.listRides(filters, 1, 5); // limit to top 5 hits
-
-        const compactResults = results.rides.map(r => ({
+        const results = await rideRepository.listRides(filters, 1, 5);
+        const compactResults = results.rides.map((r) => ({
+          rideId: r._id,
           origin: r.origin,
           destination: r.destination,
           departureTime: r.departureTime,
-          price: r.price,
+          costShare: r.costShare ?? 0,
           seatsLeft: r.availableSeats,
-          driverRating: r.driver ? r.driver.averageRating : 0
+          ridePreference: r.ridePreference || 'any',
+          driverName: r.driver ? r.driver.name : 'Student Driver',
+          driverRating: r.driver ? r.driver.averageRating : 0,
         }));
 
-        const toolResultContent = compactResults.length > 0 
-          ? JSON.stringify(compactResults) 
-          : "No open rides found matching the criteria.";
+        const toolResultContent =
+          compactResults.length > 0
+            ? JSON.stringify(compactResults)
+            : 'No open rides found matching the criteria.';
 
-        // Append tool result to context for final evaluation
         messages.push({
           role: 'tool',
           tool_call_id: toolCall.id,
@@ -129,16 +124,13 @@ const handleMessage = async (userId, conversationId, userMessageText) => {
       }
     }
 
-    // 5. Send back to Groq for the final natural language summary
     try {
       const finalResponse = await groq.chat.completions.create({
-        model: 'llama3-70b-8192',
+        model,
         messages,
       });
 
       const finalContent = finalResponse.choices[0].message.content;
-      
-      // Save assistant's final output
       await chatbotRepository.saveMessage({
         userId,
         conversationId,
@@ -147,13 +139,12 @@ const handleMessage = async (userId, conversationId, userMessageText) => {
       });
 
       return { reply: finalContent };
-
     } catch (err) {
+      console.error('[Chatbot] Groq final generation error:', err.message);
       throw new ApiError(502, 'Failed to generate final AI response');
     }
   }
 
-  // 6. Natural Language Response (No tools used)
   const content = responseMessage.content;
   await chatbotRepository.saveMessage({
     userId,
@@ -165,6 +156,18 @@ const handleMessage = async (userId, conversationId, userMessageText) => {
   return { reply: content };
 };
 
+const getHistory = async (userId, conversationId) => {
+  const messages = await chatbotRepository.getConversationHistory(userId, conversationId, 30);
+  return messages.filter((m) => m.role === 'user' || m.role === 'assistant');
+};
+
+const clearHistory = async (userId, conversationId) => {
+  await chatbotRepository.clearConversationHistory(userId, conversationId);
+  return { message: 'Chat history cleared.' };
+};
+
 module.exports = {
   handleMessage,
+  getHistory,
+  clearHistory,
 };

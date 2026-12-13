@@ -1,51 +1,26 @@
-/**
- * auth.repository.js
- * ------------------
- * THE ONLY file that imports the User model directly.
- * All other layers go through this file — no exceptions.
- * Uses .lean() for read-only queries where a plain JS object is sufficient.
- */
-
 const User = require('./user.model');
 
-/**
- * Create a new user document.
- * @param {Object} data
- * @returns {Promise<User>}
- */
 const createUser = async (data) => {
   const user = new User(data);
   return user.save();
 };
 
-/**
- * Find a user by email.
- * By default does NOT select password/otp fields.
- * @param {string} email
- * @param {Object} [projection] - e.g. '+password +otp +otpExpiry'
- * @returns {Promise<User|null>}
- */
+const deleteUserById = async (id) => {
+  return User.findByIdAndDelete(id);
+};
+
 const findUserByEmail = async (email, projection = '') => {
   return User.findOne({ email: email.toLowerCase() }).select(projection);
 };
 
-/**
- * Find a user by their Mongo _id.
- * @param {string} id
- * @param {string} [projection]
- * @returns {Promise<User|null>}
- */
 const findUserById = async (id, projection = '') => {
   return User.findById(id).select(projection);
 };
 
-/**
- * Update specific fields on a user by id.
- * Returns the updated document excluding sensitive fields.
- * @param {string} id
- * @param {Object} updateFields
- * @returns {Promise<User|null>}
- */
+const findAuthUserById = async (id) => {
+  return User.findById(id).select('name email role isVerified university').lean();
+};
+
 const updateUserById = async (id, updateFields) => {
   return User.findByIdAndUpdate(id, updateFields, {
     new: true,
@@ -53,59 +28,79 @@ const updateUserById = async (id, updateFields) => {
   });
 };
 
-/**
- * Atomically update the user's OTP and expiry.
- * @param {string} id
- * @param {string} otpHash - bcrypt hash of the OTP
- * @param {Date}   expiry  - expiry Date object
- */
 const setOtp = async (id, otpHash, expiry) => {
   return User.findByIdAndUpdate(id, {
     otp: otpHash,
     otpExpiry: expiry,
+    otpAttempts: 0,
+    otpLockedUntil: null,
   });
 };
 
-/**
- * Clear OTP fields after successful verification.
- * @param {string} id
- */
-const clearOtpAndVerify = async (id) => {
+const recordFailedOtpAttempt = async (id, attempts, lockedUntil = null) => {
   return User.findByIdAndUpdate(id, {
-    isVerified: true,
-    otp: undefined,
-    otpExpiry: undefined,
+    otpAttempts: attempts,
+    ...(lockedUntil ? { otpLockedUntil: lockedUntil } : {}),
   });
 };
 
-/**
- * Store (or clear) the user's refresh token.
- * @param {string} id
- * @param {string|null} token
- */
-const setRefreshToken = async (id, token) => {
-  return User.findByIdAndUpdate(id, { refreshToken: token });
+const clearOtpAndVerify = async (id) => {
+  return User.findByIdAndUpdate(
+    id,
+    {
+      isVerified: true,
+      otp: undefined,
+      otpExpiry: undefined,
+      otpAttempts: 0,
+      otpLockedUntil: null,
+    },
+    { new: true }
+  );
 };
 
-/**
- * Return a lean user object for public profile display.
- * Explicitly excludes all sensitive fields.
- * @param {string} id
- * @returns {Promise<Object|null>}
- */
+const setResetOtp = async (id, otpHash, expiry) => {
+  return User.findByIdAndUpdate(id, {
+    resetOtp: otpHash,
+    resetOtpExpiry: expiry,
+    resetOtpAttempts: 0,
+  });
+};
+
+const recordFailedResetAttempt = async (id, attempts) => {
+  return User.findByIdAndUpdate(id, { resetOtpAttempts: attempts });
+};
+
+const clearResetOtp = async (id) => {
+  return User.findByIdAndUpdate(id, {
+    resetOtp: undefined,
+    resetOtpExpiry: undefined,
+    resetOtpAttempts: 0,
+  });
+};
+
+const setRefreshTokenHash = async (id, tokenHash) => {
+  return User.findByIdAndUpdate(id, { refreshTokenHash: tokenHash });
+};
+
 const getPublicProfile = async (id) => {
   return User.findById(id)
-    .select('-password -otp -otpExpiry -refreshToken')
+    .select('-password -otp -otpExpiry -otpAttempts -otpLockedUntil -resetOtp -resetOtpExpiry -resetOtpAttempts -refreshTokenHash')
     .lean();
 };
 
 module.exports = {
   createUser,
+  deleteUserById,
   findUserByEmail,
   findUserById,
+  findAuthUserById,
   updateUserById,
   setOtp,
+  recordFailedOtpAttempt,
   clearOtpAndVerify,
-  setRefreshToken,
+  setResetOtp,
+  recordFailedResetAttempt,
+  clearResetOtp,
+  setRefreshTokenHash,
   getPublicProfile,
 };

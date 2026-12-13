@@ -1,14 +1,15 @@
 const ratingService = require('../../src/modules/ratings/rating.service');
 const ratingRepository = require('../../src/modules/ratings/rating.repository');
 const rideRepository = require('../../src/modules/rides/ride.repository');
+const authRepository = require('../../src/modules/auth/auth.repository');
 const participantUtil = require('../../src/utils/participant.util');
 const ApiError = require('../../src/utils/ApiError');
-const User = require('../../src/modules/auth/user.model');
 
 jest.mock('../../src/modules/ratings/rating.repository');
 jest.mock('../../src/modules/rides/ride.repository');
+jest.mock('../../src/modules/requests/request.repository');
+jest.mock('../../src/modules/auth/auth.repository');
 jest.mock('../../src/utils/participant.util');
-jest.mock('../../src/modules/auth/user.model');
 
 describe('Rating Service', () => {
   afterEach(() => {
@@ -42,17 +43,17 @@ describe('Rating Service', () => {
         .rejects.toThrow(new ApiError(409, 'Rating already submitted for this user on this ride'));
     });
 
-    it('submits rating successfully and updates aggregate', async () => {
+    it('submits rating successfully and updates aggregate via authRepository', async () => {
       rideRepository.findRideById.mockResolvedValue({ status: 'completed' });
       participantUtil.checkParticipant.mockResolvedValue(true);
       ratingRepository.findExistingRating.mockResolvedValue(null);
       ratingRepository.createRating.mockResolvedValue({ _id: 'rating1' });
       ratingRepository.getAggregateRating.mockResolvedValue({ averageScore: 4.5, count: 2 });
-      User.findByIdAndUpdate.mockResolvedValue({});
+      authRepository.updateUserById.mockResolvedValue({});
 
       const rating = await ratingService.submitRating('ride1', 'user1', 'user2', 5, 'Good');
       expect(rating._id).toBe('rating1');
-      expect(User.findByIdAndUpdate).toHaveBeenCalledWith('user2', { averageRating: 4.5, totalRatings: 2 });
+      expect(authRepository.updateUserById).toHaveBeenCalledWith('user2', { averageRating: 4.5, totalRatings: 2 });
     });
   });
 });

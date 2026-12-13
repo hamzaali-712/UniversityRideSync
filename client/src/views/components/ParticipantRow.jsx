@@ -1,64 +1,73 @@
-import { Star, Check, X } from 'lucide-react';
-
-function AvatarPlaceholder({ name, size = 'md' }) {
-  const initials = name?.split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase() || '?';
-  const sizeClasses = { sm: 'w-8 h-8 text-xs', md: 'w-10 h-10 text-sm' };
-  const colors = ['bg-blue-500', 'bg-violet-500', 'bg-teal-500', 'bg-indigo-500'];
-  const colorIdx = (name?.charCodeAt(0) || 0) % colors.length;
-  return (
-    <div className={`${sizeClasses[size]} ${colors[colorIdx]} rounded-full flex items-center justify-center text-white font-semibold flex-shrink-0`}>
-      {initials}
-    </div>
-  );
-}
+import { Star, ShieldCheck, Check, X } from 'lucide-react';
 
 export default function ParticipantRow({ participant, onAccept, onDecline, loading }) {
-  const { user, status } = participant;
-  const isPending = status === 'pending';
-  const isAccepted = status === 'accepted';
+  const { id, user, status } = participant;
+  const initials =
+    user?.name
+      ?.split(' ')
+      .map((n) => n[0])
+      .join('')
+      .slice(0, 2)
+      .toUpperCase() || 'ST';
 
   return (
-    <div className="flex items-center justify-between gap-4 p-4 rounded-xl bg-slate-50 border border-slate-100">
-      <div className="flex items-center gap-3">
-        <AvatarPlaceholder name={user?.name} />
-        <div>
-          <p className="font-semibold text-[#0A1F44] text-sm">{user?.name}</p>
-          <div className="flex items-center gap-1 text-xs text-slate-500">
-            <Star className="w-3 h-3 text-amber-400 fill-amber-400" />
-            <span>{user?.rating?.toFixed(1)}</span>
-            <span className="mx-1">·</span>
-            <span>{user?.totalRides} Rides</span>
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3.5 px-4 rounded-xl bg-[#F6F6F1] border border-[#DFDFD6]">
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="w-10 h-10 rounded-full bg-[#141413] text-[#C1F11D] flex items-center justify-center font-bold text-xs shrink-0">
+          {initials}
+        </div>
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <p className="font-bold text-[#141413] text-sm truncate">{user?.name}</p>
+            <ShieldCheck className="w-3.5 h-3.5 text-[#0E7C5B] shrink-0" />
+          </div>
+          <div className="flex items-center gap-2 text-xs text-[#52524C] mt-0.5">
+            {user?.university && <span className="truncate">{user.university}</span>}
+            {user?.department && (
+              <>
+                <span>·</span>
+                <span className="truncate">{user.department}</span>
+              </>
+            )}
+            <span>·</span>
+            {user?.totalRatings > 0 ? (
+              <span className="inline-flex items-center gap-1 font-semibold text-[#141413] num-tabular">
+                <Star className="w-3 h-3 fill-[#141413] text-[#141413]" />
+                {user.rating.toFixed(1)}
+              </span>
+            ) : (
+              <span>New Student</span>
+            )}
           </div>
         </div>
       </div>
 
-      <div className="flex items-center gap-2">
-        {isPending && (
-          <>
-            <button
-              id={`decline-${user?.id}`}
-              onClick={() => onDecline?.(participant.id)}
-              disabled={loading}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium border border-slate-300 text-slate-600 rounded-lg hover:bg-slate-100 hover:border-slate-400 transition-all disabled:opacity-50"
-            >
-              <X className="w-3.5 h-3.5" /> Decline
-            </button>
-            <button
-              id={`accept-${user?.id}`}
-              onClick={() => onAccept?.(participant.id)}
-              disabled={loading}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold bg-[#0A1F44] hover:bg-[#0d2a5c] text-white rounded-lg transition-all shadow disabled:opacity-50"
-            >
-              <Check className="w-3.5 h-3.5" /> Accept
-            </button>
-          </>
-        )}
-        {isAccepted && (
-          <span className="px-4 py-2 text-sm font-semibold text-[#2563EB] bg-blue-50 border border-blue-100 rounded-lg">
-            ✓ Accepted
-          </span>
-        )}
-      </div>
+      {status === 'pending' ? (
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => onDecline(id)}
+            className="inline-flex items-center gap-1 text-xs font-bold px-3.5 py-2 rounded-lg border border-red-200 text-red-700 bg-white hover:bg-red-50 transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <X className="w-3.5 h-3.5" />
+            Decline
+          </button>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => onAccept(id)}
+            className="inline-flex items-center gap-1 text-xs font-bold px-3.5 py-2 rounded-lg bg-[#C1F11D] hover:bg-[#B2E212] text-[#141413] transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <Check className="w-3.5 h-3.5" />
+            Accept
+          </button>
+        </div>
+      ) : (
+        <span className="self-start sm:self-center text-xs font-bold text-[#0E7C5B] bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+          Confirmed Seat
+        </span>
+      )}
     </div>
   );
 }

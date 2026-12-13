@@ -3,24 +3,6 @@ const bcrypt = require('bcryptjs');
 
 const BCRYPT_SALT_ROUNDS = 12;
 
-/**
- * User Schema — SRS Section 6.3 (Entity: Users)
- *
- * Fields:
- *   name           — FR-1.4: basic profile
- *   email          — FR-1.1: university email; unique, lowercase
- *   password       — FR-1.5: bcrypt hashed; select: false so it's never returned by default
- *   phone          — FR-1.4: optional contact number
- *   profilePhoto   — FR-1.4: optional URL string (upload separately)
- *   isVerified     — FR-1.2: flips to true after OTP verification
- *   role           — 'student' (default) | 'admin'
- *   otp            — hashed OTP for email verification / resend
- *   otpExpiry      — Date when OTP expires
- *   refreshToken   — stores latest refresh token (plain; acceptable for hackathon scope)
- *   averageRating  — computed aggregate; updated by Ratings module
- *   totalRatings   — denominator for averageRating computation
- *   createdAt/updatedAt — mongoose timestamps
- */
 const userSchema = new Schema(
   {
     name: {
@@ -40,7 +22,7 @@ const userSchema = new Schema(
       type: String,
       required: [true, 'Password is required'],
       minlength: [8, 'Password must be at least 8 characters'],
-      select: false, // NEVER returned in query results by default
+      select: false,
     },
     phone: {
       type: String,
@@ -49,6 +31,36 @@ const userSchema = new Schema(
     },
     profilePhoto: {
       type: String,
+      default: null,
+    },
+    university: {
+      type: String,
+      trim: true,
+      maxlength: [100, 'University name cannot exceed 100 characters'],
+      default: null,
+    },
+    department: {
+      type: String,
+      trim: true,
+      maxlength: [80, 'Department cannot exceed 80 characters'],
+      default: null,
+    },
+    graduationYear: {
+      type: String,
+      trim: true,
+      maxlength: [20, 'Graduation year cannot exceed 20 characters'],
+      default: null,
+    },
+    bio: {
+      type: String,
+      trim: true,
+      maxlength: [300, 'Bio cannot exceed 300 characters'],
+      default: null,
+    },
+    vehicleDescription: {
+      type: String,
+      trim: true,
+      maxlength: [150, 'Vehicle description cannot exceed 150 characters'],
       default: null,
     },
     isVerified: {
@@ -62,13 +74,36 @@ const userSchema = new Schema(
     },
     otp: {
       type: String,
-      select: false, // never leak the OTP hash in API responses
+      select: false,
     },
     otpExpiry: {
       type: Date,
       select: false,
     },
-    refreshToken: {
+    otpAttempts: {
+      type: Number,
+      default: 0,
+      select: false,
+    },
+    otpLockedUntil: {
+      type: Date,
+      default: null,
+      select: false,
+    },
+    resetOtp: {
+      type: String,
+      select: false,
+    },
+    resetOtpExpiry: {
+      type: Date,
+      select: false,
+    },
+    resetOtpAttempts: {
+      type: Number,
+      default: 0,
+      select: false,
+    },
+    refreshTokenHash: {
       type: String,
       default: null,
       select: false,
@@ -90,19 +125,11 @@ const userSchema = new Schema(
   }
 );
 
-/**
- * Pre-save hook: hash password before saving if it has been modified.
- * Uses cost factor 12 as mandated by the security baseline.
- */
 userSchema.pre('save', async function () {
   if (!this.isModified('password')) return;
   this.password = await bcrypt.hash(this.password, BCRYPT_SALT_ROUNDS);
 });
 
-/**
- * Instance method: compare a plaintext password against the stored hash.
- * Deliberately does not re-select password — caller must ensure it's loaded.
- */
 userSchema.methods.comparePassword = async function (candidatePassword) {
   return bcrypt.compare(candidatePassword, this.password);
 };

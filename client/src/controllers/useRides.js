@@ -1,7 +1,3 @@
-/**
- * useRides Controller Hook
- * Manages ride-related state and operations.
- */
 import { useState, useEffect, useCallback } from 'react';
 import {
   getAvailableRides,
@@ -10,78 +6,102 @@ import {
   requestToJoin,
   acceptParticipant,
   declineParticipant,
+  withdrawRequest,
   getMyRides,
-  getActiveRide,
 } from '../services/rideService';
 
-/**
- * Hook for fetching and filtering available rides.
- */
 export function useRides(initialFilters = {}) {
   const [rides, setRides] = useState([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [filters, setFilters] = useState(initialFilters);
 
-  const fetchRides = useCallback(async (newFilters = filters) => {
+  const fetchRides = useCallback(async (filters = {}) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await getAvailableRides(newFilters);
-      setRides(data);
+      const data = await getAvailableRides(filters);
+      setRides(data.rides || []);
+      setTotal(data.total || 0);
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
     }
-  }, [filters]);
+  }, []);
 
-  useEffect(() => { fetchRides(); }, []);
+  useEffect(() => {
+    let active = true;
+    getAvailableRides(initialFilters)
+      .then((data) => {
+        if (!active) return;
+        setRides(data.rides || []);
+        setTotal(data.total || 0);
+      })
+      .catch((err) => {
+        if (active) setError(err.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const search = (newFilters) => {
-    setFilters(newFilters);
-    fetchRides(newFilters);
-  };
+  const joinRide = async (rideId) => requestToJoin(rideId);
 
-  const joinRide = async (rideId) => {
-    try {
-      const result = await requestToJoin(rideId);
-      return result;
-    } catch (err) {
-      throw err;
-    }
-  };
-
-  return { rides, loading, error, search, joinRide, refetch: fetchRides };
+  return { rides, total, loading, error, search: fetchRides, joinRide };
 }
 
-/**
- * Hook for a single ride detail with participant management.
- */
 export function useRideDetail(rideId) {
   const [ride, setRide] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
 
-  useEffect(() => {
+  const fetchDetail = useCallback(async () => {
     if (!rideId) return;
     setLoading(true);
+    setError(null);
+    try {
+      const data = await getRideById(rideId);
+      setRide(data);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [rideId]);
+
+  useEffect(() => {
+    if (!rideId) return undefined;
+    let active = true;
     getRideById(rideId)
-      .then(setRide)
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
+      .then((data) => {
+        if (active) setRide(data);
+      })
+      .catch((err) => {
+        if (active) setError(err.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [rideId]);
 
   const accept = async (requestId) => {
     setActionLoading(true);
+    setError(null);
     try {
-      await acceptParticipant(rideId, requestId);
-      setRide((prev) => ({
-        ...prev,
-        pendingRequests: prev.pendingRequests.filter((p) => p.id !== requestId),
-        participants: [...prev.participants, prev.pendingRequests.find((p) => p.id === requestId)].filter(Boolean),
-      }));
+      await acceptParticipant(requestId);
+      await fetchDetail();
+    } catch (err) {
+      setError(err.message);
+      throw err;
     } finally {
       setActionLoading(false);
     }
@@ -89,23 +109,59 @@ export function useRideDetail(rideId) {
 
   const decline = async (requestId) => {
     setActionLoading(true);
+    setError(null);
     try {
-      await declineParticipant(rideId, requestId);
-      setRide((prev) => ({
-        ...prev,
-        pendingRequests: prev.pendingRequests.filter((p) => p.id !== requestId),
-      }));
+      await declineParticipant(requestId);
+      await fetchDetail();
+    } catch (err) {
+      setError(err.message);
+      throw err;
     } finally {
       setActionLoading(false);
     }
   };
 
-  return { ride, loading, error, accept, decline, actionLoading };
+  const requestSeat = async () => {
+    setActionLoading(true);
+    setError(null);
+    try {
+      await requestToJoin(rideId);
+      await fetchDetail();
+    } catch (err) {
+      setError(err.message);
+      throw err;
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const withdraw = async (requestId) => {
+    setActionLoading(true);
+    setError(null);
+    try {
+      await withdrawRequest(requestId);
+      await fetchDetail();
+    } catch (err) {
+      setError(err.message);
+      throw err;
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  return {
+    ride,
+    loading,
+    error,
+    actionLoading,
+    accept,
+    decline,
+    requestSeat,
+    withdraw,
+    refresh: fetchDetail,
+  };
 }
 
-/**
- * Hook for creating a new ride.
- */
 export function useCreateRide() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -116,9 +172,9 @@ export function useCreateRide() {
     setError(null);
     setSuccess(false);
     try {
-      const ride = await createRide(data);
+      const result = await createRide(data);
       setSuccess(true);
-      return ride;
+      return result;
     } catch (err) {
       setError(err.message);
       throw err;
@@ -130,21 +186,40 @@ export function useCreateRide() {
   return { postRide, loading, error, success };
 }
 
-/**
- * Hook for the user's own rides (offered + taken).
- */
-export function useMyRides() {
-  const [offered, setOffered] = useState([]);
-  const [taken, setTaken] = useState([]);
+export function useMyRides(userId) {
+  const [data, setData] = useState({ offered: [], requests: [], history: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  useEffect(() => {
-    getMyRides()
-      .then(({ offered, taken }) => { setOffered(offered); setTaken(taken); })
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
-  }, []);
+  const reload = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await getMyRides(userId);
+      setData(res);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [userId]);
 
-  return { offered, taken, loading, error };
+  useEffect(() => {
+    let active = true;
+    getMyRides(userId)
+      .then((res) => {
+        if (active) setData(res);
+      })
+      .catch((err) => {
+        if (active) setError(err.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [userId]);
+
+  return { ...data, loading, error, reload };
 }

@@ -1,120 +1,75 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,400;0,14..32,500;0,14..32,600;0,14..32,700;0,14..32,800;0,14..32,900;1,14..32,400&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@700&display=swap');
-
 @import "tailwindcss";
 
-/* ─── Base ─────────────────────────────────────────── */
-*, *::before, *::after { box-sizing: border-box; }
+:root {
+  --bg-ground: #F6F6F1;
+  --bg-surface: #FFFFFF;
+  --bg-muted: #ECECE4;
+  --ink-primary: #141413;
+  --ink-secondary: #52524C;
+  --accent-volt: #C1F11D;
+  --accent-volt-hover: #B2E212;
+  --trust-emerald: #0E7C5B;
+  --border-hairline: #DFDFD6;
+}
 
-html { scroll-behavior: smooth; }
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--bg-ground);
+  color: var(--ink-primary);
+}
 
 body {
   margin: 0;
-  font-family: 'Inter', system-ui, sans-serif;
-  background-color: #F8FAFC;
-  color: #0b1c30;
+  font-family: 'Satoshi', system-ui, -apple-system, sans-serif;
+  background-color: var(--bg-ground);
+  color: var(--ink-primary);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* ─── Animations ────────────────────────────────────── */
+::selection {
+  background-color: var(--accent-volt);
+  color: var(--ink-primary);
+}
+
+.font-display {
+  font-family: 'Clash Display', 'Satoshi', system-ui, sans-serif;
+  letter-spacing: -0.03em;
+}
+
+.num-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
 @keyframes fade-in {
-  from { opacity: 0; transform: translateY(-10px); }
+  from { opacity: 0; transform: translateY(-6px); }
   to   { opacity: 1; transform: translateY(0); }
 }
 
-@keyframes slide-up {
-  from { opacity: 0; transform: translateY(24px); }
-  to   { opacity: 1; transform: translateY(0); }
+.animate-fade-in {
+  animation: fade-in 0.2s ease-out;
 }
 
-@keyframes float {
-  0%, 100% { transform: translateY(0px); }
-  50%       { transform: translateY(-10px); }
+:focus-visible {
+  outline: 2px solid var(--ink-primary);
+  outline-offset: 2px;
 }
 
-@keyframes shimmer {
-  0%   { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
 }
-
-@keyframes pulse-ring {
-  0%   { transform: scale(1); opacity: 1; }
-  100% { transform: scale(1.6); opacity: 0; }
+::-webkit-scrollbar-track {
+  background: var(--bg-ground);
 }
-
-@keyframes gradient-x {
-  0%, 100% { background-position: 0% 50%; }
-  50%       { background-position: 100% 50%; }
+::-webkit-scrollbar-thumb {
+  background: #CFCFC5;
+  border-radius: 9999px;
 }
-
-.animate-fade-in   { animation: fade-in 0.3s ease-out; }
-.animate-slide-up  { animation: slide-up 0.4s ease-out; }
-.animate-float     { animation: float 4s ease-in-out infinite; }
-.animate-gradient  { animation: gradient-x 4s ease infinite; background-size: 200% 200%; }
-
-/* Skeleton shimmer */
-.skeleton {
-  background: linear-gradient(90deg, #f0f4f8 25%, #e2e8f0 50%, #f0f4f8 75%);
-  background-size: 200% 100%;
-  animation: shimmer 1.5s infinite;
-}
-
-/* Glassmorphism utility */
-.glass {
-  background: rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.6);
-}
-
-.glass-dark {
-  background: rgba(10, 31, 68, 0.85);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-/* Gradient text */
-.gradient-text {
-  background: linear-gradient(135deg, #2563EB 0%, #14B8A6 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-
-/* Card hover glow */
-.card-glow:hover {
-  box-shadow: 0 0 0 1px #2563EB22, 0 20px 40px -12px rgba(37, 99, 235, 0.15);
-}
-
-/* Custom scrollbar */
-::-webkit-scrollbar { width: 5px; }
-::-webkit-scrollbar-track { background: #F1F5F9; }
-::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 9999px; }
-::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
-
-/* Plus-sign Grid Background */
-.bg-grid-plus {
-  background-size: 50px 50px;
-  background-image: url("data:image/svg+xml,%3Csvg width='50' height='50' viewBox='0 0 50 50' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M 22,25 L 28,25 M 25,22 L 25,28' stroke='rgba(255, 255, 255, 0.08)' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
-  background-repeat: repeat;
-}
-
-/* Custom logo font styling */
-.font-logo {
-  font-family: "Space Grotesk", "Space Grotesk Fallback", sans-serif;
-  font-style: normal;
-  font-weight: 700;
-  color: lab(98.26 0 0);
-  font-size: 16px;
-  line-height: 24px;
-}
-
-/* Global headings typography matching logo style */
-h1, h2, h3, h4, h5, h6 {
-  font-family: "Space Grotesk", "Space Grotesk Fallback", sans-serif;
-  font-style: normal;
-  font-weight: 700;
-  line-height: 1.25; /* Better line spacing */
+::-webkit-scrollbar-thumb:hover {
+  background: #9E9E93;
 }

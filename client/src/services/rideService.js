@@ -1,179 +1,185 @@
 import { apiRequest } from './api';
 
-function mapRide(ride) {
-  const d = ride.driver || {};
+export function mapRide(r) {
+  if (!r) return null;
+  const driverRaw = r.driver && typeof r.driver === 'object' ? r.driver : null;
   return {
-    id: ride._id,
-    title: `${ride.origin} to ${ride.destination}`,
+    id: r._id || r.id,
+    title: `${r.origin} → ${r.destination}`,
     driver: {
-      id: d._id,
-      name: d.name || '',
-      avatar: d.profilePhoto || '',
-      rating: d.averageRating || 0,
-      totalRides: d.totalRatings || 0,
+      id: driverRaw?._id || driverRaw?.id || (typeof r.driver === 'string' ? r.driver : null),
+      name: driverRaw?.name || 'Student Driver',
+      university: driverRaw?.university || 'Verified Campus',
+      department: driverRaw?.department || '',
+      rating: driverRaw?.averageRating || 0,
+      totalRatings: driverRaw?.totalRatings || 0,
+      profilePhoto: driverRaw?.profilePhoto || null,
       isVerified: true,
     },
-    origin: ride.origin,
-    destination: ride.destination,
-    departureTime: ride.departureTime,
-    date: new Date(ride.departureTime).toLocaleDateString(),
-    seatsAvailable: ride.availableSeats,
-    totalSeats: ride.totalSeats,
-    status: ride.status === 'open' ? 'active' : ride.status,
-    notes: ride.notes || '',
-    vehicleDescription: ride.vehicleDescription || '',
-    participants: [],
-    pendingRequests: [],
+    origin: r.origin,
+    destination: r.destination,
+    departureTime: r.departureTime,
+    seatsAvailable: r.availableSeats ?? r.seatsAvailable ?? 0,
+    totalSeats: r.totalSeats ?? 1,
+    costShare: r.costShare ?? 0,
+    ridePreference: r.ridePreference || 'any',
+    status: r.status || 'open',
+    notes: r.notes || '',
+    vehicleDescription: r.vehicleDescription || '',
+    myRequest: r.myRequest || null,
+    participants: (r.participants || []).map(mapParticipant),
+  };
+}
+
+export function mapParticipant(req) {
+  const rider = req.riderId && typeof req.riderId === 'object' ? req.riderId : null;
+  return {
+    id: req._id,
+    status: req.status,
+    requestedAt: req.requestedAt,
+    user: {
+      id: rider?._id || rider?.id || req.riderId,
+      name: rider?.name || 'Student',
+      university: rider?.university || '',
+      department: rider?.department || '',
+      rating: rider?.averageRating || 0,
+      totalRatings: rider?.totalRatings || 0,
+      profilePhoto: rider?.profilePhoto || null,
+    },
   };
 }
 
 export async function getAvailableRides(filters = {}) {
   const params = new URLSearchParams();
-  if (filters.destination) params.set('destination', filters.destination);
-  if (filters.origin) params.set('origin', filters.origin);
-  if (filters.seats) params.set('minSeats', filters.seats);
-  params.set('limit', '50');
+  if (filters.destination?.trim()) params.append('destination', filters.destination.trim());
+  if (filters.origin?.trim()) params.append('origin', filters.origin.trim());
+  if (filters.date) params.append('date', filters.date);
+  if (filters.timeOfDay) params.append('timeOfDay', filters.timeOfDay);
+  if (filters.minSeats) params.append('minSeats', String(filters.minSeats));
+  if (filters.maxCostShare !== undefined && filters.maxCostShare !== '') {
+    params.append('maxCostShare', String(filters.maxCostShare));
+  }
+  if (filters.ridePreference && filters.ridePreference !== 'any') {
+    params.append('ridePreference', filters.ridePreference);
+  }
+  if (filters.sort) params.append('sort', filters.sort);
+  params.append('page', String(filters.page || 1));
+  params.append('limit', String(filters.limit || 24));
 
-  const response = await apiRequest(`/rides?${params.toString()}`);
-  return (response.data.rides || []).map(mapRide);
+  const data = await apiRequest(`/rides?${params.toString()}`);
+  const payload = data.data || {};
+  return {
+    rides: (payload.rides || []).map(mapRide),
+    total: payload.total || 0,
+    page: payload.page || 1,
+    totalPages: payload.totalPages || 1,
+  };
 }
 
 export async function getRideById(id) {
-  const response = await apiRequest(`/rides/${id}`);
-  const ride = mapRide(response.data);
+  const data = await apiRequest(`/rides/${id}`);
+  const ride = mapRide(data.data);
+
+  let pendingRequests = [];
+  let acceptedParticipants = ride.participants || [];
 
   try {
-    const requestsRes = await apiRequest(`/rides/${id}/requests`);
-    const requests = requestsRes.data.requests || [];
-    ride.participants = requests
-      .filter((r) => r.status === 'accepted')
-      .map((r) => ({
-        id: r._id,
-        user: {
-          id: r.riderId?._id,
-          name: r.riderId?.name || '',
-          avatar: r.riderId?.profilePhoto || '',
-          rating: r.riderId?.averageRating || 0,
-          totalRides: 0,
-        },
-        status: 'accepted',
-      }));
-    ride.pendingRequests = requests
-      .filter((r) => r.status === 'pending')
-      .map((r) => ({
-        id: r._id,
-        user: {
-          id: r.riderId?._id,
-          name: r.riderId?.name || '',
-          avatar: r.riderId?.profilePhoto || '',
-          rating: r.riderId?.averageRating || 0,
-          totalRides: 0,
-        },
-        status: 'pending',
-      }));
+    const reqRes = await apiRequest(`/rides/${id}/requests?limit=50`);
+    const allReqs = (reqRes.data?.requests || []).map(mapParticipant);
+    acceptedParticipants = allReqs.filter((r) => r.status === 'accepted');
+    pendingRequests = allReqs.filter((r) => r.status === 'pending');
   } catch {
-    // Requests fetch may fail if user is not the driver
+    // Non-drivers receive 403 here; `ride.participants` & `ride.myRequest` are already populated for accepted riders.
   }
 
-  return ride;
+  return {
+    ...ride,
+    participants: acceptedParticipants,
+    pendingRequests,
+  };
 }
 
-export async function createRide(data) {
+export async function createRide(rideData) {
   const payload = {
-    origin: data.origin,
-    destination: data.destination,
-    departureTime: data.departureTime,
-    totalSeats: Number(data.totalSeats) || Number(data.seatsAvailable) || 1,
-    notes: data.notes || undefined,
-    vehicleDescription: data.vehicleDescription || undefined,
+    origin: rideData.origin,
+    destination: rideData.destination,
+    departureTime: new Date(rideData.departureTime).toISOString(),
+    totalSeats: Number(rideData.totalSeats || rideData.seatsAvailable),
+    costShare: Number(rideData.costShare || 0),
+    ridePreference: rideData.ridePreference || 'any',
+    vehicleDescription: rideData.vehicleDescription || undefined,
+    notes: rideData.notes || undefined,
   };
-
-  const response = await apiRequest('/rides', {
+  const data = await apiRequest('/rides', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
-
-  return mapRide(response.data);
+  return mapRide(data.data);
 }
 
 export async function requestToJoin(rideId) {
-  const response = await apiRequest(`/rides/${rideId}/requests`, {
+  return apiRequest(`/rides/${rideId}/requests`, {
     method: 'POST',
+    body: JSON.stringify({}),
   });
-  return { success: true, message: response.message || 'Request sent successfully!' };
 }
 
-export async function acceptParticipant(rideId, requestId) {
-  const response = await apiRequest(`/requests/${requestId}`, {
+export async function acceptParticipant(requestId) {
+  return apiRequest(`/requests/${requestId}`, {
     method: 'PATCH',
     body: JSON.stringify({ action: 'accept' }),
   });
-  return { success: true, data: response.data };
 }
 
-export async function declineParticipant(rideId, requestId) {
-  const response = await apiRequest(`/requests/${requestId}`, {
+export async function declineParticipant(requestId) {
+  return apiRequest(`/requests/${requestId}`, {
     method: 'PATCH',
     body: JSON.stringify({ action: 'reject' }),
   });
-  return { success: true, data: response.data };
 }
 
-export async function getMyRides() {
-  const [offeredRes, myRequestsRes] = await Promise.all([
+export async function withdrawRequest(requestId) {
+  return apiRequest(`/requests/${requestId}/withdraw`, {
+    method: 'PATCH',
+  });
+}
+
+export async function getMyRides(userId) {
+  const [myRes, reqRes, historyRes] = await Promise.all([
     apiRequest('/rides/my'),
-    apiRequest('/requests/mine').catch(() => ({ data: { requests: [] } })),
+    apiRequest('/requests/mine?limit=50').catch(() => ({ data: { requests: [] } })),
+    userId
+      ? apiRequest(`/users/${userId}/ride-history?limit=50`).catch(() => ({ data: { rides: [] } }))
+      : Promise.resolve({ data: { rides: [] } }),
   ]);
 
-  const offered = (offeredRes.data || []).map((ride) => ({
-    id: ride._id,
-    origin: ride.origin,
-    destination: ride.destination,
-    dateTime: new Date(ride.departureTime).toLocaleString(),
-    vehicle: ride.vehicleDescription || '',
-    passengerCount: ride.totalSeats - ride.availableSeats,
-    passengers: [],
-    ratingReceived: 0,
-    status: ride.status,
+  const offered = (myRes.data || []).map(mapRide);
+  const requests = (reqRes.data?.requests || []).map((req) => ({
+    id: req._id,
+    status: req.status,
+    requestedAt: req.requestedAt,
+    ride: req.rideId ? mapRide(req.rideId) : null,
   }));
 
-  const myRequests = myRequestsRes.data?.requests || [];
-  const takenRideIds = myRequests
-    .filter((r) => r.status === 'accepted' && r.rideId)
-    .map((r) => r.rideId);
-
-  const taken = takenRideIds.map((ride) => ({
-    id: ride._id || ride,
-    origin: ride.origin || '',
-    destination: ride.destination || '',
-    dateTime: ride.departureTime ? new Date(ride.departureTime).toLocaleString() : '',
-    vehicle: ride.vehicleDescription || '',
-    passengerCount: 0,
-    passengers: [],
-    ratingReceived: 0,
-    status: ride.status || 'unknown',
+  const history = (historyRes.data?.rides || []).map((r) => ({
+    ...mapRide(r),
+    mySubmittedRatings: r.mySubmittedRatings || [],
   }));
 
-  return { offered, taken };
-}
-
-export async function getActiveRide() {
-  try {
-    const response = await apiRequest('/rides?limit=50');
-    const rides = response.data.rides || [];
-    const active = rides.find((r) => r.status === 'open' || r.status === 'full');
-    return active ? mapRide(active) : null;
-  } catch {
-    return null;
-  }
+  return { offered, requests, history };
 }
 
 export async function cancelRide(rideId) {
-  const response = await apiRequest(`/rides/${rideId}/cancel`, { method: 'PATCH' });
-  return { success: true, message: response.message };
+  return apiRequest(`/rides/${rideId}/cancel`, { method: 'PATCH' });
 }
 
 export async function completeRide(rideId) {
-  const response = await apiRequest(`/rides/${rideId}/complete`, { method: 'PATCH' });
-  return { success: true, message: response.message };
+  return apiRequest(`/rides/${rideId}/complete`, { method: 'PATCH' });
+}
+
+export async function submitRating(rideId, rateeId, score, comment) {
+  return apiRequest(`/rides/${rideId}/ratings`, {
+    method: 'POST',
+    body: JSON.stringify({ rateeId, score, comment: comment || undefined }),
+  });
 }

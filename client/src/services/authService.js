@@ -1,75 +1,99 @@
-import { apiRequest } from './api';
+import { apiRequest, clearSessionStorage } from './api';
 
-function mapUser(user) {
+export function mapAuthUser(raw) {
+  if (!raw) return null;
   return {
-    id: user._id,
-    name: user.name || '',
-    email: user.email || '',
-    avatar: user.profilePhoto || '',
-    rating: user.averageRating || 0,
-    totalReviews: user.totalRatings || 0,
-    isVerified: user.isVerified || false,
-    role: user.role || 'student',
+    id: raw._id || raw.id,
+    name: raw.name || '',
+    email: raw.email || '',
+    phone: raw.phone || '',
+    profilePhoto: raw.profilePhoto || null,
+    university: raw.university || '',
+    department: raw.department || '',
+    graduationYear: raw.graduationYear || '',
+    bio: raw.bio || '',
+    vehicleDescription: raw.vehicleDescription || '',
+    averageRating: raw.averageRating || 0,
+    totalRatings: raw.totalRatings || 0,
+    isVerified: Boolean(raw.isVerified),
+    role: raw.role || 'student',
+    createdAt: raw.createdAt || null,
   };
 }
 
-export async function login(email, password) {
-  const response = await apiRequest('/auth/login', {
-    method: 'POST',
-    body: JSON.stringify({ email, password }),
-  });
-
-  const { accessToken, refreshToken, user } = response.data;
-  const mappedUser = mapUser(user);
+function saveSession(accessToken, refreshToken, user) {
+  const mappedUser = mapAuthUser(user);
   localStorage.setItem('uniride_token', accessToken);
   localStorage.setItem('uniride_refresh_token', refreshToken);
   localStorage.setItem('uniride_user', JSON.stringify(mappedUser));
+  return mappedUser;
+}
 
+export async function login(email, password) {
+  const data = await apiRequest('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  });
+  const { accessToken, refreshToken, user } = data.data;
+  const mappedUser = saveSession(accessToken, refreshToken, user);
   return { user: mappedUser, token: accessToken };
 }
 
-export async function register(data) {
-  const response = await apiRequest('/auth/register', {
+export async function register(payload) {
+  return apiRequest('/auth/register', {
     method: 'POST',
-    body: JSON.stringify(data),
+    body: JSON.stringify(payload),
   });
-
-  return response.data;
 }
 
 export async function verifyOtp(email, otp) {
-  const response = await apiRequest('/auth/verify-otp', {
+  const data = await apiRequest('/auth/verify-otp', {
     method: 'POST',
     body: JSON.stringify({ email, otp }),
   });
-
-  return response.data;
+  if (data.data?.accessToken && data.data?.user) {
+    const mappedUser = saveSession(data.data.accessToken, data.data.refreshToken, data.data.user);
+    return { ...data, user: mappedUser };
+  }
+  return data;
 }
 
 export async function resendOtp(email) {
-  const response = await apiRequest('/auth/resend-otp', {
+  return apiRequest('/auth/resend-otp', {
     method: 'POST',
     body: JSON.stringify({ email }),
   });
+}
 
-  return response.data;
+export async function forgotPassword(email) {
+  return apiRequest('/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+}
+
+export async function resetPassword(email, otp, newPassword) {
+  return apiRequest('/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ email, otp, newPassword }),
+  });
 }
 
 export async function logout() {
   try {
     await apiRequest('/auth/logout', { method: 'POST' });
+  } catch {
+    // Clear local session regardless of network failure
   } finally {
-    localStorage.removeItem('uniride_token');
-    localStorage.removeItem('uniride_refresh_token');
-    localStorage.removeItem('uniride_user');
+    clearSessionStorage();
   }
 }
 
 export function getCurrentUser() {
-  const stored = localStorage.getItem('uniride_user');
-  return stored ? JSON.parse(stored) : null;
-}
-
-export function isAuthenticated() {
-  return !!localStorage.getItem('uniride_token');
+  try {
+    const stored = localStorage.getItem('uniride_user');
+    return stored ? JSON.parse(stored) : null;
+  } catch {
+    return null;
+  }
 }

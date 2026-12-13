@@ -1,19 +1,5 @@
 const { Schema, model } = require('mongoose');
 
-/**
- * Ride Schema — SRS Section 6.3 (Entity: Rides)
- *
- * Status lifecycle:
- *   open → full       (availableSeats reaches 0 after request acceptance)
- *   open → cancelled  (driver cancels manually)
- *   open → completed  (driver marks trip done)
- *   full → open       (if an accepted request is withdrawn, seats free up)
- *   full → completed  (driver marks trip done)
- *
- * availableSeats — maintained at write time by the Requests module when it
- * accepts/rejects requests. Stored here to avoid aggregate queries on every
- * ride-list call (denormalisation; intentional for hackathon perf).
- */
 const rideSchema = new Schema(
   {
     driver: {
@@ -48,6 +34,23 @@ const rideSchema = new Schema(
       type: Number,
       min: [0, 'Available seats cannot be negative'],
     },
+    costShare: {
+      type: Number,
+      min: [0, 'Cost share cannot be negative'],
+      max: [50000, 'Cost share is unreasonably high'],
+      default: 0,
+    },
+    ridePreference: {
+      type: String,
+      enum: ['any', 'women_only', 'men_only'],
+      default: 'any',
+    },
+    universityDomain: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      default: null,
+    },
     vehicleDescription: {
       type: String,
       trim: true,
@@ -73,19 +76,13 @@ const rideSchema = new Schema(
   }
 );
 
-/**
- * Pre-save: initialise availableSeats = totalSeats on first save.
- * On subsequent saves the Requests module manages availableSeats explicitly,
- * so we only set it when it hasn't been assigned yet.
- */
 rideSchema.pre('save', function () {
   if (this.isNew) {
     this.availableSeats = this.totalSeats;
   }
 });
 
-// Compound index for the most common list/search query
-rideSchema.index({ status: 1, departureTime: 1 });
+rideSchema.index({ status: 1, departureTime: 1, ridePreference: 1 });
 rideSchema.index({ driver: 1, status: 1 });
 
 module.exports = model('Ride', rideSchema);

@@ -1,241 +1,65 @@
-# 🚗 UniRideSync
-### Smart Campus Ride Coordination Platform
+# UniRideSync — Student-Only Campus Ride Coordination
 
-UniRideSync is a MERN Stack web application that helps university students coordinate rides with other students traveling in the same direction. Instead of waiting for fixed university transport schedules, students can post rides, browse available rides, and request to join them.
-
----
-
-# 👥 Team Synapse
-
-| Name | Role |
-|------|------|
-| Muhammad Khan | Database & Integration Lead |
-| Talha Abid | Frontend Developer |
-| Hamza Ali | Backend Developer |
-| Zikra | Frontend Developer / Architecture |
+UniRideSync is a production-hardened MERN web application built exclusively for **verified university students** (`.edu` / `.edu.pk`). Students can offer empty seats, search rides by campus corridor and time window, split fuel costs transparently, coordinate pickups in participant-only live chat, ask the bilingual AI Ride Assistant, and rate peers after completed trips.
 
 ---
 
-# 📁 Project Structure
+## Core Architecture & Features
 
-```
-hackathon-project/
-│
-├── client/          # React + Tailwind CSS
-├── server/          # Node.js + Express.js
-├── README.md
-└── .gitignore
-```
+- **University-Only Access Gate:** Enforces allowed academic email domains (`UNIVERSITY_EMAIL_DOMAIN`), 6-digit OTP verification with brute-force lockout, and real OTP-backed password reset.
+- **Race-Safe Seat Booking:** Atomic seat decrements and conditional request claims prevent concurrent overbooking; riders can also withdraw requests to reopen seats automatically.
+- **Ride Lifecycle & Preferences:** Supports `costShare`, `ridePreference` (`any`, `women_only`, `men_only`), driver completion/cancellation cascades, and scheduled expiration sweeps.
+- **Participant-Only Live Chat:** Cursor-polled pickup coordination threads (`?after=`) accessible only to the ride driver and accepted passengers.
+- **Bilingual AI Ride Assistant:** Powered by Groq (`llama-3.3-70b-versatile`) with user-scoped conversation history and live `search_open_rides` tool calling across English, Urdu, and Roman Urdu.
+- **Mutual Peer Ratings:** Post-trip ratings update driver/rider aggregate scores atomically and surface in user profiles and ride history.
 
 ---
 
-# 🌿 Git Branches
+## Local Development
 
-```
-main
-develop
-feature/frontend
-feature/backend
-feature/ai
-feature/integration
-```
-
-## Branch Purpose
-
-### main
-- Production-ready code.
-- Do NOT push directly.
-
-### develop
-- Integration branch.
-- All completed features are merged here first.
-
-### feature/frontend
-Frontend development.
-
-### feature/backend
-Backend APIs and database.
-
-### feature/ai
-Ride matching logic, algorithms, and AI-related features.
-
-### feature/integration
-Testing, deployment, bug fixing, and frontend-backend integration.
-
----
-
-# 👨‍💻 Team Workflow
-
-## Step 1
-
-Clone the repository.
-
-```bash
-git clone https://github.com/muhammadkhan-dev-code/team-synapse-project.git
-cd team-synapse-project
-```
-
----
-
-## Step 2
-
-Checkout your assigned branch.
-
-Example:
-
-```bash
-git checkout feature/frontend
-```
-
-or
-
-```bash
-git checkout feature/backend
-```
-
----
-
-## Step 3
-
-Before starting work every day
-
-```bash
-git pull origin develop
-```
-
-If needed, merge the latest changes from `develop` into your branch.
-
----
-
-## Step 4
-
-After completing your work
-
-```bash
-git add .
-git commit -m "Describe your changes"
-git push origin <your-branch>
-```
-
-Example
-
-```bash
-git push origin feature/frontend
-```
-
----
-
-## Step 5
-
-Create a Pull Request
-
-```
-Your Branch
-      ↓
-   develop
-```
-
-Do NOT merge directly into `main`.
-
----
-
-## Step 6
-
-After testing
-
-```
-develop
-      ↓
-     main
-```
-
-Only the team lead should merge into `main`.
-
----
-
-# 📌 Team Rules
-
-### ✅ Do
-
-- Pull the latest changes before starting work.
-- Commit small and meaningful changes.
-- Write clear commit messages.
-- Test your code before pushing.
-- Resolve conflicts before creating a Pull Request.
-- Inform the team before making major changes.
-
----
-
-### ❌ Don't
-
-- Do not push directly to `main`.
-- Do not modify another member's code without informing them.
-- Do not upload unnecessary files (`node_modules`, `.env`, build folders).
-- Do not force push (`git push --force`) unless approved by the team.
-
----
-
-# 💬 Commit Message Examples
-
-```
-feat: Add login page
-
-feat: Create ride API
-
-fix: Resolve navbar responsiveness
-
-style: Improve dashboard layout
-
-refactor: Clean authentication middleware
-```
-
----
-
-# 📦 Running the Project
-
-## Frontend
-
-```bash
-cd client
-npm install
-npm run dev
-```
-
----
-
-## Backend
-
+### Backend (`server/`)
 ```bash
 cd server
+cp .env.example .env   # Configure MONGO_URI, JWT_SECRET, JWT_REFRESH_SECRET, UNIVERSITY_EMAIL_DOMAIN
 npm install
-npm run dev
+npm run dev            # http://localhost:5000
+npm test               # Jest unit + MongoMemoryServer integration tests
+```
+
+### Frontend (`client/`)
+```bash
+cd client
+cp .env.example .env   # VITE_API_URL=http://localhost:5000/api/v1
+npm install
+npm run dev            # http://localhost:5173
+npm run lint
+npm run build
 ```
 
 ---
 
-# 🚀 Technology Stack
+## Deployment (Render + Vercel)
 
-## Frontend
+### 1. Backend on Render (`render.yaml`)
+- Connect the repository on Render using the root `render.yaml` Blueprint (`rootDir: server`, `healthCheckPath: /health`).
+- Set secret environment variables in Render:
+  - `MONGO_URI` (MongoDB Atlas connection string)
+  - `CLIENT_URL` (your Vercel production URL, e.g. `https://uniridesync.vercel.app`)
+  - `UNIVERSITY_EMAIL_DOMAIN` (e.g. `.edu,.edu.pk`)
+  - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`
+  - `GROQ_API_KEY` (optional, enables AI Ride Assistant)
 
-- React.js
-- Tailwind CSS
-
-## Backend
-
-- Node.js
-- Express.js
-
-## Database
-
-- MongoDB
-
-## Authentication
-
-- JWT
-- University Email Verification
+### 2. Frontend on Vercel (`client/vercel.json`)
+- Import the repository in Vercel with **Root Directory** set to `client`.
+- Build command: `npm run build` · Output directory: `dist` (`client/vercel.json` handles SPA routing).
+- Set environment variable in Vercel:
+  - `VITE_API_URL=https://<your-render-service>.onrender.com/api/v1`
+  - `VITE_CURRENCY_LABEL=PKR` (optional)
 
 ---
 
-# 📄 License
-
-This project was developed by **Team Synapse** for a Hackathon and is intended for educational purposes.
+## Team Synapse
+- Muhammad Khan — Database & Integration Lead
+- Talha Abid — Frontend Developer
+- Hamza Ali — Backend Developer
+- Zikra — Frontend Developer / Architecture

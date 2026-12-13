@@ -1,4 +1,5 @@
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1';
+const REQUEST_TIMEOUT_MS = 20000;
 
 let isRefreshing = false;
 let failedQueue = [];
@@ -11,34 +12,80 @@ const processQueue = (error, token = null) => {
   failedQueue = [];
 };
 
+const clearSessionStorage = () => {
+  localStorage.removeItem('uniride_token');
+  localStorage.removeItem('uniride_refresh_token');
+  localStorage.removeItem('uniride_user');
+};
+
+const parseResponseBody = async (response) => {
+  const text = await response.text();
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { message: text };
+  }
+};
+
+const extractErrorMessage = (payload, status) => {
+  if (Array.isArray(payload?.details) && payload.details.length > 0) {
+    return payload.details[0];
+  }
+  return payload?.message || `Request failed (HTTP ${status})`;
+};
+
+const fetchWithTimeout = async (url, config) => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...config, signal: controller.signal });
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      throw new Error('Request timed out. The server may be waking up — please try again.', {
+        cause: err,
+      });
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 export async function apiRequest(endpoint, options = {}) {
   const token = localStorage.getItem('uniride_token');
 
-  const config = {
+  const buildConfig = (bearerToken) => ({
+    ...options,
     headers: {
       'Content-Type': 'application/json',
-      ...(token && { Authorization: `Bearer ${token}` }),
+      ...(bearerToken && { Authorization: `Bearer ${bearerToken}` }),
       ...options.headers,
     },
-    ...options,
-  };
+  });
 
-  const response = await fetch(`${BASE_URL}${endpoint}`, config);
+  const config = buildConfig(token);
+  const response = await fetchWithTimeout(`${BASE_URL}${endpoint}`, config);
 
-  if (response.status === 401 && token && !endpoint.includes('/auth/')) {
+  const isAuthPublicEndpoint =
+    endpoint.includes('/auth/login') ||
+    endpoint.includes('/auth/register') ||
+    endpoint.includes('/auth/verify-otp') ||
+    endpoint.includes('/auth/refresh-token') ||
+    endpoint.includes('/auth/forgot-password') ||
+    endpoint.includes('/auth/reset-password');
+
+  if (response.status === 401 && token && !isAuthPublicEndpoint) {
     if (isRefreshing) {
       return new Promise((resolve, reject) => {
         failedQueue.push({ resolve, reject });
-      }).then((newToken) => {
-        config.headers.Authorization = `Bearer ${newToken}`;
-        return fetch(`${BASE_URL}${endpoint}`, config).then((res) => {
-          if (!res.ok) {
-            return res.json().then((err) => {
-              throw new Error(err.message || `HTTP ${res.status}`);
-            });
-          }
-          return res.json();
-        });
+      }).then(async (newToken) => {
+        const retryRes = await fetchWithTimeout(`${BASE_URL}${endpoint}`, buildConfig(newToken));
+        const retryPayload = await parseResponseBody(retryRes);
+        if (!retryRes.ok) {
+          throw new Error(extractErrorMessage(retryPayload, retryRes.status));
+        }
+        return retryPayload;
       });
     }
 
@@ -47,42 +94,41 @@ export async function apiRequest(endpoint, options = {}) {
 
     if (!refreshToken) {
       isRefreshing = false;
-      localStorage.removeItem('uniride_token');
-      localStorage.removeItem('uniride_refresh_token');
+      clearSessionStorage();
       window.location.href = '/login';
-      throw new Error('No refresh token');
+      throw new Error('Session expired. Please sign in again.');
     }
 
     try {
-      const refreshResponse = await fetch(`${BASE_URL}/auth/refresh-token`, {
+      const refreshResponse = await fetchWithTimeout(`${BASE_URL}/auth/refresh-token`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refreshToken }),
       });
 
       if (!refreshResponse.ok) {
-        throw new Error('Refresh failed');
+        throw new Error('Session expired. Please sign in again.');
       }
 
-      const refreshData = await refreshResponse.json();
-      const { accessToken, refreshToken: newRefreshToken } = refreshData.data;
+      const refreshData = await parseResponseBody(refreshResponse);
+      const { accessToken, refreshToken: newRefreshToken } = refreshData.data || {};
+      if (!accessToken || !newRefreshToken) {
+        throw new Error('Invalid refresh response');
+      }
+
       localStorage.setItem('uniride_token', accessToken);
       localStorage.setItem('uniride_refresh_token', newRefreshToken);
-
       processQueue(null, accessToken);
 
-      config.headers.Authorization = `Bearer ${accessToken}`;
-      const retryResponse = await fetch(`${BASE_URL}${endpoint}`, config);
+      const retryResponse = await fetchWithTimeout(`${BASE_URL}${endpoint}`, buildConfig(accessToken));
+      const retryPayload = await parseResponseBody(retryResponse);
       if (!retryResponse.ok) {
-        const err = await retryResponse.json().catch(() => ({ message: 'Request failed' }));
-        throw new Error(err.message || `HTTP ${retryResponse.status}`);
+        throw new Error(extractErrorMessage(retryPayload, retryResponse.status));
       }
-      return await retryResponse.json();
+      return retryPayload;
     } catch (err) {
       processQueue(err, null);
-      localStorage.removeItem('uniride_token');
-      localStorage.removeItem('uniride_refresh_token');
-      localStorage.removeItem('uniride_user');
+      clearSessionStorage();
       window.location.href = '/login';
       throw err;
     } finally {
@@ -90,12 +136,12 @@ export async function apiRequest(endpoint, options = {}) {
     }
   }
 
+  const payload = await parseResponseBody(response);
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ message: 'Request failed' }));
-    throw new Error(error.message || `HTTP ${response.status}`);
+    throw new Error(extractErrorMessage(payload, response.status));
   }
 
-  return await response.json();
+  return payload;
 }
 
-export { BASE_URL };
+export { BASE_URL, clearSessionStorage };

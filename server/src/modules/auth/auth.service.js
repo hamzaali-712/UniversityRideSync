@@ -1,10 +1,3 @@
-/**
- * auth.service.js
- * ---------------
- * ALL business logic lives here. No Mongoose imports, no HTTP-layer concerns.
- * Services call repositories, not models.
- */
-
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 
@@ -13,107 +6,158 @@ const { sendOtpEmail } = require('../../utils/mailer');
 const { signAccessToken, signRefreshToken, verifyRefreshToken } = require('../../utils/jwt');
 const ApiError = require('../../utils/ApiError');
 const ERROR = require('../../errors/errorCodes');
-const { UNIVERSITY_EMAIL_DOMAIN } = require('../../config/env');
+const { UNIVERSITY_EMAIL_DOMAIN, NODE_ENV } = require('../../config/env');
 
-/** OTP config — flag these if values need changing */
 const OTP_LENGTH = 6;
-const OTP_EXPIRY_HOURS = 24;
-const OTP_SALT_ROUNDS = 10; // lighter than password hashing — OTP is short-lived
+const OTP_EXPIRY_MINUTES = 30;
+const RESET_OTP_EXPIRY_MINUTES = 15;
+const OTP_MAX_ATTEMPTS = 5;
+const OTP_LOCK_MINUTES = 15;
+const OTP_SALT_ROUNDS = 10;
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
+const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
 
-/**
- * Generate a cryptographically random numeric OTP.
- * @returns {string} zero-padded 6-digit string
- */
 const generateOtp = () => {
   const max = Math.pow(10, OTP_LENGTH);
-  const otp = crypto.randomInt(0, max);
-  return String(otp).padStart(OTP_LENGTH, '0');
+  return String(crypto.randomInt(0, max)).padStart(OTP_LENGTH, '0');
 };
 
 /**
- * Validate that an email ends with the allowed university domain.
- * UNIVERSITY_EMAIL_DOMAIN env var should start with '@', e.g. '@szabist.edu.pk'.
- * If the env var is not set, skip the domain check (development convenience).
- *
- * ⚠️  FLAGGED DEFAULT: If UNIVERSITY_EMAIL_DOMAIN is not set in .env the domain
- * check is disabled. Set it before deploying to production/demo.
+ * Derive university label from email domain when not supplied explicitly.
+ */
+const inferUniversityFromEmail = (email) => {
+  const domain = email.split('@')[1]?.toLowerCase() || '';
+  if (!domain) return null;
+  const parts = domain.split('.');
+  const clean = parts.filter((p) => !['edu', 'ac', 'pk', 'uk', 'us', 'student', 'mail'].includes(p));
+  return (clean[0] || parts[0] || '').toUpperCase() || null;
+};
+
+/**
+ * Strictly verify that email belongs to an allowed university domain.
+ * Supports comma-separated rules in UNIVERSITY_EMAIL_DOMAIN (e.g. "@uet.edu.pk,.edu,.edu.pk").
+ * In non-production without UNIVERSITY_EMAIL_DOMAIN set, defaults to academic domains (.edu, .edu.*, .ac.*).
  */
 const assertUniversityEmail = (email) => {
-  if (!UNIVERSITY_EMAIL_DOMAIN) return; // skip check if not configured
-  if (!email.toLowerCase().endsWith(UNIVERSITY_EMAIL_DOMAIN.toLowerCase())) {
+  const emailParts = email.toLowerCase().trim().split('@');
+  if (emailParts.length !== 2 || !emailParts[1]) {
+    throw new ApiError(400, 'Invalid university email format', ERROR.VALIDATION_ERROR);
+  }
+  const emailDomain = emailParts[1];
+
+  const configured = (UNIVERSITY_EMAIL_DOMAIN || '').trim();
+  if (configured === '*') return;
+
+  const rules = configured
+    ? configured.split(',').map((r) => r.trim().toLowerCase()).filter(Boolean)
+    : ['.edu', '.edu.pk', '.ac.uk', '.edu.au'];
+
+  const isAllowed = rules.some((rule) => {
+    if (rule.startsWith('@')) {
+      return emailDomain === rule.slice(1);
+    }
+    if (rule.startsWith('.')) {
+      return emailDomain.endsWith(rule) && emailDomain.length > rule.length;
+    }
+    return emailDomain === rule || emailDomain.endsWith(`.${rule}`);
+  });
+
+  if (!isAllowed) {
+    const label = configured || 'verified academic (.edu / .edu.pk) domains';
     throw new ApiError(
       400,
-      `Only university emails ending in ${UNIVERSITY_EMAIL_DOMAIN} are allowed`,
+      `Only university emails matching ${label} are allowed`,
       ERROR.VALIDATION_ERROR
     );
   }
 };
 
-/**
- * Build the JWT payload from a user document.
- * Keep this minimal — never include sensitive fields.
- */
 const buildTokenPayload = (user) => ({
   sub: user._id.toString(),
   role: user.role,
 });
 
-// ─── Service methods ──────────────────────────────────────────────────────────
+const buildAuthUser = (user) => ({
+  _id: user._id,
+  name: user.name,
+  email: user.email,
+  phone: user.phone || null,
+  profilePhoto: user.profilePhoto || null,
+  university: user.university || null,
+  department: user.department || null,
+  graduationYear: user.graduationYear || null,
+  bio: user.bio || null,
+  vehicleDescription: user.vehicleDescription || null,
+  role: user.role,
+  isVerified: user.isVerified,
+  averageRating: user.averageRating || 0,
+  totalRatings: user.totalRatings || 0,
+});
 
-/**
- * FR-1.1, FR-1.3, FR-1.5: Register a new student account.
- * Validates university email domain, checks for duplicates, then:
- *   1. Creates user (password hashed by pre-save hook)
- *   2. Generates + stores OTP
- *   3. Sends OTP email
- */
-const register = async ({ name, email, password, phone }) => {
-  // FR-1.3: reject non-university emails
+const issueSessionTokens = async (user) => {
+  const payload = buildTokenPayload(user);
+  const accessToken = signAccessToken(payload);
+  const refreshToken = signRefreshToken(payload);
+  await authRepository.setRefreshTokenHash(user._id, hashToken(refreshToken));
+  return {
+    accessToken,
+    refreshToken,
+    user: buildAuthUser(user),
+  };
+};
+
+const register = async ({ name, email, password, phone, university, department, graduationYear }) => {
   assertUniversityEmail(email);
 
-  // Duplicate check
   const existing = await authRepository.findUserByEmail(email);
   if (existing) {
     throw new ApiError(409, 'An account with this email already exists', ERROR.DUPLICATE_RESOURCE);
   }
 
-  // Create user (password hashing via pre-save hook in model)
-  const user = await authRepository.createUser({ name, email, password, phone });
+  const resolvedUniversity = university?.trim() || inferUniversityFromEmail(email);
+  const user = await authRepository.createUser({
+    name,
+    email,
+    password,
+    phone,
+    university: resolvedUniversity,
+    department: department || null,
+    graduationYear: graduationYear || null,
+  });
 
-  // Generate OTP, hash it, store it
   const otp = generateOtp();
   const otpHash = await bcrypt.hash(otp, OTP_SALT_ROUNDS);
-  const otpExpiry = new Date(Date.now() + OTP_EXPIRY_HOURS * 60 * 60 * 1000);
+  const otpExpiry = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
   await authRepository.setOtp(user._id, otpHash, otpExpiry);
 
-  // Send OTP email (non-blocking failure should not break registration response)
   try {
-    await sendOtpEmail(email, otp);
+    await sendOtpEmail(email, otp, 'verification');
   } catch (mailErr) {
-    // Log but don't expose mailer errors to client
     console.error('[Auth] Failed to send OTP email:', mailErr.message);
+    if (NODE_ENV === 'production') {
+      await authRepository.deleteUserById(user._id);
+      throw new ApiError(502, 'Could not deliver verification email. Please try again.', ERROR.INTERNAL_ERROR);
+    }
   }
 
   return {
-    message: `Verification OTP sent to ${email}. Please check your inbox.`,
+    message: `Verification OTP sent to ${email}. Please check your university inbox.`,
     userId: user._id,
   };
 };
 
-/**
- * FR-1.2: Verify OTP and activate account.
- */
 const verifyOtp = async ({ email, otp }) => {
-  // Load user with otp fields (normally hidden)
-  const user = await authRepository.findUserByEmail(email, '+otp +otpExpiry');
+  const user = await authRepository.findUserByEmail(email, '+otp +otpExpiry +otpAttempts +otpLockedUntil');
   if (!user) {
     throw new ApiError(404, 'No account found with this email', ERROR.NOT_FOUND);
   }
 
   if (user.isVerified) {
     throw new ApiError(400, 'Account is already verified', ERROR.ACCOUNT_ALREADY_VERIFIED);
+  }
+
+  if (user.otpLockedUntil && new Date() < user.otpLockedUntil) {
+    throw new ApiError(429, 'Too many invalid OTP attempts. Please wait 15 minutes or request a new code.', ERROR.OTP_LOCKED);
   }
 
   if (!user.otp || !user.otpExpiry) {
@@ -126,17 +170,27 @@ const verifyOtp = async ({ email, otp }) => {
 
   const isMatch = await bcrypt.compare(otp, user.otp);
   if (!isMatch) {
-    throw new ApiError(400, 'Invalid OTP', ERROR.INVALID_OTP);
+    const attempts = (user.otpAttempts || 0) + 1;
+    const lockedUntil = attempts >= OTP_MAX_ATTEMPTS ? new Date(Date.now() + OTP_LOCK_MINUTES * 60 * 1000) : null;
+    await authRepository.recordFailedOtpAttempt(user._id, attempts, lockedUntil);
+    throw new ApiError(
+      attempts >= OTP_MAX_ATTEMPTS ? 429 : 400,
+      attempts >= OTP_MAX_ATTEMPTS
+        ? 'Too many invalid OTP attempts. Please wait 15 minutes before retrying.'
+        : 'Invalid OTP code',
+      attempts >= OTP_MAX_ATTEMPTS ? ERROR.OTP_LOCKED : ERROR.INVALID_OTP
+    );
   }
 
-  await authRepository.clearOtpAndVerify(user._id);
+  const verifiedUser = await authRepository.clearOtpAndVerify(user._id);
+  const session = await issueSessionTokens(verifiedUser);
 
-  return { message: 'Email verified successfully. You can now log in.' };
+  return {
+    message: 'Email verified successfully. Welcome to UniRideSync!',
+    ...session,
+  };
 };
 
-/**
- * Resend OTP to an unverified account.
- */
 const resendOtp = async ({ email }) => {
   const user = await authRepository.findUserByEmail(email);
   if (!user) {
@@ -148,31 +202,86 @@ const resendOtp = async ({ email }) => {
 
   const otp = generateOtp();
   const otpHash = await bcrypt.hash(otp, OTP_SALT_ROUNDS);
-  const otpExpiry = new Date(Date.now() + OTP_EXPIRY_HOURS * 60 * 60 * 1000);
+  const otpExpiry = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
   await authRepository.setOtp(user._id, otpHash, otpExpiry);
 
   try {
-    await sendOtpEmail(email, otp);
+    await sendOtpEmail(email, otp, 'verification');
   } catch (mailErr) {
     console.error('[Auth] Failed to resend OTP email:', mailErr.message);
+    if (NODE_ENV === 'production') {
+      throw new ApiError(502, 'Could not deliver verification email. Please try again.', ERROR.INTERNAL_ERROR);
+    }
   }
 
-  return { message: `A new OTP has been sent to ${email}.` };
+  return { message: `A new verification OTP has been sent to ${email}.` };
 };
 
-/**
- * FR-1.6: Login — validate credentials, enforce email verification, issue JWTs.
- */
+const forgotPassword = async ({ email }) => {
+  const genericResponse = {
+    message: 'If a verified account exists with this university email, a reset code has been sent.',
+  };
+
+  const user = await authRepository.findUserByEmail(email);
+  if (!user || !user.isVerified) {
+    return genericResponse;
+  }
+
+  const otp = generateOtp();
+  const otpHash = await bcrypt.hash(otp, OTP_SALT_ROUNDS);
+  const otpExpiry = new Date(Date.now() + RESET_OTP_EXPIRY_MINUTES * 60 * 1000);
+  await authRepository.setResetOtp(user._id, otpHash, otpExpiry);
+
+  try {
+    await sendOtpEmail(email, otp, 'reset');
+  } catch (mailErr) {
+    console.error('[Auth] Failed to send password reset email:', mailErr.message);
+    if (NODE_ENV === 'production') {
+      throw new ApiError(502, 'Could not send reset code. Please try again shortly.', ERROR.INTERNAL_ERROR);
+    }
+  }
+
+  return genericResponse;
+};
+
+const resetPassword = async ({ email, otp, newPassword }) => {
+  const user = await authRepository.findUserByEmail(email, '+resetOtp +resetOtpExpiry +resetOtpAttempts +password');
+  if (!user || !user.resetOtp || !user.resetOtpExpiry) {
+    throw new ApiError(400, 'Invalid or expired reset code', ERROR.INVALID_OTP);
+  }
+
+  if ((user.resetOtpAttempts || 0) >= OTP_MAX_ATTEMPTS) {
+    throw new ApiError(429, 'Too many invalid reset attempts. Request a new reset code.', ERROR.OTP_LOCKED);
+  }
+
+  if (new Date() > user.resetOtpExpiry) {
+    throw new ApiError(400, 'Reset code has expired. Please request a new one.', ERROR.OTP_EXPIRED);
+  }
+
+  const isMatch = await bcrypt.compare(otp, user.resetOtp);
+  if (!isMatch) {
+    await authRepository.recordFailedResetAttempt(user._id, (user.resetOtpAttempts || 0) + 1);
+    throw new ApiError(400, 'Invalid reset code', ERROR.INVALID_OTP);
+  }
+
+  user.password = newPassword;
+  user.resetOtp = undefined;
+  user.resetOtpExpiry = undefined;
+  user.resetOtpAttempts = 0;
+  user.refreshTokenHash = null;
+  await user.save();
+
+  return { message: 'Password updated successfully. Please log in with your new password.' };
+};
+
 const login = async ({ email, password }) => {
-  // Load user with password field (normally hidden)
-  const user = await authRepository.findUserByEmail(email, '+password +refreshToken');
+  const user = await authRepository.findUserByEmail(email, '+password');
   if (!user) {
-    // Use vague message to prevent user enumeration
     throw new ApiError(401, 'Invalid email or password', ERROR.INVALID_CREDENTIALS);
   }
 
   if (!user.isVerified) {
-    throw new ApiError(403, 'Please verify your email before logging in', ERROR.EMAIL_NOT_VERIFIED);
+    throw new ApiError(403, 'Please verify your university email before logging in', ERROR.EMAIL_NOT_VERIFIED);
   }
 
   const passwordMatch = await user.comparePassword(password);
@@ -180,30 +289,9 @@ const login = async ({ email, password }) => {
     throw new ApiError(401, 'Invalid email or password', ERROR.INVALID_CREDENTIALS);
   }
 
-  const payload = buildTokenPayload(user);
-  const accessToken = signAccessToken(payload);
-  const refreshToken = signRefreshToken(payload);
-
-  // Persist refresh token
-  await authRepository.setRefreshToken(user._id, refreshToken);
-
-  return {
-    accessToken,
-    refreshToken,
-    user: {
-      _id: user._id,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      isVerified: user.isVerified,
-      averageRating: user.averageRating,
-    },
-  };
+  return issueSessionTokens(user);
 };
 
-/**
- * Issue a new access token using a valid refresh token.
- */
 const refreshAccessToken = async ({ refreshToken }) => {
   let decoded;
   try {
@@ -212,32 +300,24 @@ const refreshAccessToken = async ({ refreshToken }) => {
     throw new ApiError(401, 'Invalid or expired refresh token', ERROR.TOKEN_INVALID);
   }
 
-  // Load user and verify the stored refresh token matches
-  const user = await authRepository.findUserById(decoded.sub, '+refreshToken');
-  if (!user || user.refreshToken !== refreshToken) {
-    throw new ApiError(401, 'Refresh token mismatch or user not found', ERROR.TOKEN_INVALID);
+  const user = await authRepository.findUserById(decoded.sub, '+refreshTokenHash');
+  if (!user || !user.isVerified || user.refreshTokenHash !== hashToken(refreshToken)) {
+    throw new ApiError(401, 'Refresh token mismatch or session expired', ERROR.TOKEN_INVALID);
   }
 
   const payload = buildTokenPayload(user);
   const newAccessToken = signAccessToken(payload);
-  const newRefreshToken = signRefreshToken(payload); // rotate refresh token
-
-  await authRepository.setRefreshToken(user._id, newRefreshToken);
+  const newRefreshToken = signRefreshToken(payload);
+  await authRepository.setRefreshTokenHash(user._id, hashToken(newRefreshToken));
 
   return { accessToken: newAccessToken, refreshToken: newRefreshToken };
 };
 
-/**
- * Logout — invalidate the refresh token server-side.
- */
 const logout = async (userId) => {
-  await authRepository.setRefreshToken(userId, null);
+  await authRepository.setRefreshTokenHash(userId, null);
   return { message: 'Logged out successfully.' };
 };
 
-/**
- * FR-1.4: Get own profile.
- */
 const getProfile = async (userId) => {
   const user = await authRepository.getPublicProfile(userId);
   if (!user) {
@@ -246,15 +326,14 @@ const getProfile = async (userId) => {
   return user;
 };
 
-/**
- * FR-1.4: Update own profile (name, phone, profilePhoto).
- * Email and password changes require separate dedicated endpoints (not in FR for hackathon scope).
- */
-const updateProfile = async (userId, { name, phone, profilePhoto }) => {
+const updateProfile = async (userId, updates) => {
+  const allowed = ['name', 'phone', 'profilePhoto', 'university', 'department', 'graduationYear', 'bio', 'vehicleDescription'];
   const updateFields = {};
-  if (name !== undefined) updateFields.name = name;
-  if (phone !== undefined) updateFields.phone = phone;
-  if (profilePhoto !== undefined) updateFields.profilePhoto = profilePhoto;
+  for (const key of allowed) {
+    if (updates[key] !== undefined) {
+      updateFields[key] = updates[key] === '' ? null : updates[key];
+    }
+  }
 
   if (Object.keys(updateFields).length === 0) {
     throw new ApiError(400, 'No update fields provided', ERROR.VALIDATION_ERROR);
@@ -265,16 +344,19 @@ const updateProfile = async (userId, { name, phone, profilePhoto }) => {
     throw new ApiError(404, 'User not found', ERROR.NOT_FOUND);
   }
 
-  return updated;
+  return buildAuthUser(updated);
 };
 
 module.exports = {
   register,
   verifyOtp,
   resendOtp,
+  forgotPassword,
+  resetPassword,
   login,
   refreshAccessToken,
   logout,
   getProfile,
   updateProfile,
+  assertUniversityEmail,
 };

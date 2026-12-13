@@ -1,8 +1,8 @@
 require('dotenv').config();
 
-module.exports = {
+const env = {
   NODE_ENV: process.env.NODE_ENV || 'development',
-  PORT: process.env.PORT || 5000,
+  PORT: Number(process.env.PORT) || 5000,
   MONGO_URI: process.env.MONGO_URI,
   JWT_SECRET: process.env.JWT_SECRET,
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '15m',
@@ -13,5 +13,26 @@ module.exports = {
   SMTP_PORT: process.env.SMTP_PORT,
   SMTP_USER: process.env.SMTP_USER,
   SMTP_PASS: process.env.SMTP_PASS,
+  SMTP_FROM: process.env.SMTP_FROM,
   CLIENT_URL: process.env.CLIENT_URL || 'http://localhost:5173',
+  ALLOWED_ORIGIN_PATTERNS: process.env.ALLOWED_ORIGIN_PATTERNS || '',
+  GROQ_API_KEY: process.env.GROQ_API_KEY || '',
+  GROQ_MODEL: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+  RIDE_COMPLETION_BUFFER_HOURS: Number(process.env.RIDE_COMPLETION_BUFFER_HOURS) || 3,
+};
+
+const validateEnv = () => {
+  const required = ['MONGO_URI', 'JWT_SECRET', 'JWT_REFRESH_SECRET'];
+  if (env.NODE_ENV === 'production') {
+    required.push('UNIVERSITY_EMAIL_DOMAIN');
+  }
+  const missing = required.filter((key) => !env[key] || String(env[key]).trim() === '');
+  if (missing.length > 0) {
+    throw new Error(`Missing required environment variable(s): ${missing.join(', ')}`);
+  }
+};
+
+module.exports = {
+  ...env,
+  validateEnv,
 };

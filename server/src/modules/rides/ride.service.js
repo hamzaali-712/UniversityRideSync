@@ -1,23 +1,9 @@
-/**
- * ride.service.js
- * ---------------
- * ALL business logic for the Rides module lives here.
- * No Mongoose imports, no HTTP-layer concerns.
- * Services call repositories, not models.
- */
-
 const rideRepository = require('./ride.repository');
+const requestRepository = require('../requests/request.repository');
 const ApiError = require('../../utils/ApiError');
 const ERROR = require('../../errors/errorCodes');
+const { sendNotificationEmail } = require('../../utils/mailer');
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-/**
- * Assert that a ride exists. Throws 404 if not found.
- * @param {string} id
- * @param {boolean} [populateDriver=false]
- * @returns {Promise<Ride>}
- */
 const getRideOrThrow = async (id, populateDriver = false) => {
   const ride = await rideRepository.findRideById(id, populateDriver);
   if (!ride) {
@@ -26,11 +12,6 @@ const getRideOrThrow = async (id, populateDriver = false) => {
   return ride;
 };
 
-/**
- * Assert that the requesting user is the ride's driver.
- * @param {Ride} ride
- * @param {string} userId
- */
 const assertIsDriver = (ride, userId) => {
   const driverId = ride.driver._id ? ride.driver._id.toString() : ride.driver.toString();
   if (driverId !== userId) {
@@ -38,79 +19,84 @@ const assertIsDriver = (ride, userId) => {
   }
 };
 
-/**
- * Assert ride is still in a state where passengers can join.
- * @param {Ride} ride
- */
 const assertRideIsOpen = (ride) => {
   if (ride.status !== 'open') {
     throw new ApiError(400, `Ride is ${ride.status} and cannot be modified`, ERROR.RIDE_NOT_OPEN);
   }
 };
 
-// ─── Service Methods ──────────────────────────────────────────────────────────
-
-/**
- * FR-2.1: Create a new ride. The authenticated user becomes the driver.
- * @param {string} driverId  - from req.user.sub
- * @param {Object} data      - validated body fields
- */
-const createRide = async (driverId, data) => {
-  // Reject rides scheduled in the past
+const createRide = async (driverId, data, driverEmail = '') => {
   if (new Date(data.departureTime) <= new Date()) {
     throw new ApiError(400, 'Departure time must be in the future', ERROR.VALIDATION_ERROR);
   }
 
-  const ride = await rideRepository.createRide({ driver: driverId, ...data });
+  const universityDomain = driverEmail.includes('@') ? driverEmail.split('@')[1].toLowerCase() : null;
+  const ride = await rideRepository.createRide({
+    driver: driverId,
+    universityDomain,
+    ...data,
+  });
   return rideRepository.findRideById(ride._id, true);
 };
 
-/**
- * FR-2.2: List/search available rides with filters and pagination.
- * @param {Object} query  - filter params from req.query
- */
 const listRides = async (query) => {
   const {
     status,
     origin,
     destination,
     date,
+    timeOfDay,
     minSeats,
+    maxCostShare,
+    ridePreference,
+    sort = 'departure_asc',
     page = 1,
     limit = 20,
   } = query;
 
   const parsedPage = Math.max(1, parseInt(page, 10) || 1);
-  const parsedLimit = Math.min(50, Math.max(1, parseInt(limit, 10) || 20)); // cap at 50
+  const parsedLimit = Math.min(50, Math.max(1, parseInt(limit, 10) || 20));
 
   return rideRepository.listRides(
-    { status, origin, destination, date, minSeats },
+    { status, origin, destination, date, timeOfDay, minSeats, maxCostShare, ridePreference, sort },
     parsedPage,
     parsedLimit
   );
 };
 
-/**
- * FR-2.3: Get a single ride by ID, populating driver details.
- * @param {string} rideId
- */
-const getRideById = async (rideId) => {
-  return getRideOrThrow(rideId, true);
+const getRideById = async (rideId, viewerId = null) => {
+  const ride = await getRideOrThrow(rideId, true);
+  const rideObj = ride.toObject ? ride.toObject() : ride;
+
+  if (!viewerId) return rideObj;
+
+  const driverId = rideObj.driver?._id ? rideObj.driver._id.toString() : rideObj.driver?.toString();
+  const isDriver = driverId === viewerId.toString();
+
+  let myRequest = null;
+  if (!isDriver && typeof requestRepository.findExistingRequest === 'function') {
+    myRequest = await requestRepository.findExistingRequest(viewerId, rideId);
+  }
+
+  let participants = [];
+  const isAcceptedRider = myRequest && myRequest.status === 'accepted';
+  if ((isDriver || isAcceptedRider) && typeof requestRepository.listRequestsByRide === 'function') {
+    const accepted = await requestRepository.listRequestsByRide(rideId, { status: 'accepted' }, 1, 50);
+    participants = accepted.requests || [];
+  }
+
+  return {
+    ...rideObj,
+    myRequest: myRequest ? { _id: myRequest._id, status: myRequest.status } : null,
+    participants,
+  };
 };
 
-/**
- * FR-2.4: Update ride details. Only the driver can do this.
- * Edits are only permitted while the ride is 'open'.
- * @param {string} rideId
- * @param {string} userId   - from req.user.sub
- * @param {Object} updates  - validated body fields
- */
 const updateRide = async (rideId, userId, updates) => {
   const ride = await getRideOrThrow(rideId);
   assertIsDriver(ride, userId);
   assertRideIsOpen(ride);
 
-  // Disallow reducing totalSeats below the number already taken
   if (updates.totalSeats !== undefined) {
     const seatsTaken = ride.totalSeats - ride.availableSeats;
     if (updates.totalSeats < seatsTaken) {
@@ -120,11 +106,11 @@ const updateRide = async (rideId, userId, updates) => {
         ERROR.VALIDATION_ERROR
       );
     }
-    // Recalculate availableSeats on seat count change
-    updates.availableSeats = updates.totalSeats - seatsTaken;
+    const nextAvailable = updates.totalSeats - seatsTaken;
+    updates.availableSeats = nextAvailable;
+    updates.status = nextAvailable === 0 ? 'full' : 'open';
   }
 
-  // Guard: reject a past departureTime update
   if (updates.departureTime && new Date(updates.departureTime) <= new Date()) {
     throw new ApiError(400, 'Departure time must be in the future', ERROR.VALIDATION_ERROR);
   }
@@ -132,12 +118,6 @@ const updateRide = async (rideId, userId, updates) => {
   return rideRepository.updateRideById(rideId, updates);
 };
 
-/**
- * FR-2.4 / FR-2.5: Cancel a ride. Only the driver can cancel.
- * Only cancellable when 'open' or 'full'.
- * @param {string} rideId
- * @param {string} userId
- */
 const cancelRide = async (rideId, userId) => {
   const ride = await getRideOrThrow(rideId);
   assertIsDriver(ride, userId);
@@ -150,15 +130,22 @@ const cancelRide = async (rideId, userId) => {
   }
 
   await rideRepository.setRideStatus(rideId, 'cancelled');
+
+  // Cascade-reject pending/accepted requests and notify affected riders
+  if (typeof requestRepository.cancelRequestsForRide === 'function') {
+    const affectedRiders = await requestRepository.cancelRequestsForRide(rideId);
+    for (const email of affectedRiders) {
+      sendNotificationEmail(
+        email,
+        'UniRideSync — Ride Cancelled',
+        `<p>The ride <strong>${ride.origin} → ${ride.destination}</strong> has been cancelled by the driver. Please browse other available campus rides.</p>`
+      ).catch(() => {});
+    }
+  }
+
   return { message: 'Ride cancelled successfully.' };
 };
 
-/**
- * FR-2.5: Mark a ride as completed. Only the driver can do this.
- * Only completable when 'open' or 'full'.
- * @param {string} rideId
- * @param {string} userId
- */
 const completeRide = async (rideId, userId) => {
   const ride = await getRideOrThrow(rideId);
   assertIsDriver(ride, userId);
@@ -174,10 +161,6 @@ const completeRide = async (rideId, userId) => {
   return { message: 'Ride marked as completed.' };
 };
 
-/**
- * Get all rides posted by the authenticated driver.
- * @param {string} driverId
- */
 const getMyRides = async (driverId) => {
   return rideRepository.findRidesByDriver(driverId);
 };

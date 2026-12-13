@@ -1,24 +1,17 @@
-export default function StatsCard({ label, value, subtitle, color = 'navy' }) {
-  const colorMap = {
-    navy: 'bg-[#0A1F44] text-white',
-    blue: 'bg-[#2563EB] text-white',
-    teal: 'bg-[#14B8A6] text-white',
-    white: 'bg-white text-[#0A1F44] border border-slate-200',
+export default function StatsCard({ title, value, subtitle, variant = 'light' }) {
+  const styles = {
+    dark: 'bg-[#141413] text-white border-[#141413]',
+    lime: 'bg-[#C1F11D] text-[#141413] border-[#141413]/15',
+    light: 'bg-white text-[#141413] border-[#DFDFD6]',
   };
 
+  const subtitleColor = variant === 'dark' ? 'text-white/70' : 'text-[#52524C]';
+
   return (
-    <div className={`rounded-2xl p-6 ${colorMap[color]} shadow-sm`}>
-      <p className={`text-xs font-bold uppercase tracking-widest mb-3 ${
-        color === 'white' ? 'text-slate-500' : 'text-white/60'
-      }`}>
-        {label}
-      </p>
-      <p className="text-4xl font-extrabold leading-none tracking-tight">{value}</p>
-      {subtitle && (
-        <p className={`text-sm mt-2 ${color === 'white' ? 'text-slate-500' : 'text-white/70'}`}>
-          {subtitle}
-        </p>
-      )}
+    <div className={`rounded-2xl p-5 border ${styles[variant] || styles.light}`}>
+      <p className={`text-xs font-bold uppercase tracking-wider mb-2 ${subtitleColor}`}>{title}</p>
+      <p className="text-3xl font-extrabold num-tabular leading-none">{value}</p>
+      {subtitle && <p className={`text-xs mt-2 ${subtitleColor}`}>{subtitle}</p>}
     </div>
   );
 }

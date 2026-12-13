@@ -1,154 +1,145 @@
 import { useState } from 'react';
-import { Bus, ArrowRight, Star } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Star, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { submitRating } from '../../services/rideService';
+import { useAuth } from '../../controllers/useAuth';
 
-function StarRatingDisplay({ rating, max = 5 }) {
-  return (
-    <div className="flex items-center gap-0.5">
-      {Array.from({ length: max }, (_, i) => (
-        <svg
-          key={i}
-          className={`w-3.5 h-3.5 ${i < rating ? 'text-amber-400' : 'text-slate-200'}`}
-          fill="currentColor"
-          viewBox="0 0 20 20"
-        >
-          <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-        </svg>
-      ))}
-    </div>
-  );
-}
+const CURRENCY = import.meta.env.VITE_CURRENCY_LABEL || 'PKR';
 
-export default function RideHistoryItem({ ride }) {
-  const statusStyles = {
-    completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-    cancelled: 'bg-red-50 text-red-700 border-red-200',
-    active: 'bg-blue-50 text-blue-700 border-blue-200',
-  };
+export default function RideHistoryItem({ ride, onRated }) {
+  const { user } = useAuth();
+  const isDriver = user?.id && ride.driver?.id === user.id;
+  const existingRating = (ride.mySubmittedRatings || [])[0] || null;
 
-  const [showRatingForm, setShowRatingForm] = useState(false);
-  const [selectedRating, setSelectedRating] = useState(5);
+  const [showRateForm, setShowRateForm] = useState(false);
+  const [selectedScore, setSelectedScore] = useState(5);
   const [reviewText, setReviewText] = useState('');
-  const [submittedRating, setSubmittedRating] = useState(null);
-  const [submittedReviewText, setSubmittedReviewText] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const [submittedRating, setSubmittedRating] = useState(existingRating);
 
-  const handleSubmitRating = () => {
-    setSubmittedRating(selectedRating);
-    setSubmittedReviewText(reviewText);
-    setShowRatingForm(false);
+  const canRateDriver =
+    !isDriver &&
+    ride.status === 'completed' &&
+    ride.driver?.id &&
+    !submittedRating;
+
+  const handleReviewSubmit = async (e) => {
+    e.preventDefault();
+    if (!ride.driver?.id || submitting) return;
+    setSubmitting(true);
+    setSubmitError('');
+    try {
+      const res = await submitRating(ride.id, ride.driver.id, selectedScore, reviewText);
+      setSubmittedRating(res.data || { score: selectedScore, comment: reviewText });
+      setShowRateForm(false);
+      if (onRated) onRated();
+    } catch (err) {
+      setSubmitError(err.message || 'Could not submit rating');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
+  const formattedDate = new Date(ride.departureTime).toLocaleDateString([], {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+
   return (
-    <div className="flex flex-col gap-4 p-5 rounded-xl border border-slate-100 bg-white hover:border-slate-200 hover:shadow-sm transition-all duration-200">
+    <div className="bg-white rounded-2xl border border-[#DFDFD6] p-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        {/* Left: Icon + Route + Meta */}
-        <div className="flex items-start gap-4">
-          <div className="w-10 h-10 rounded-xl bg-blue-50 flex items-center justify-center flex-shrink-0">
-            <Bus className="w-5 h-5 text-[#2563EB]" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2 font-semibold text-[#0A1F44] text-sm">
-              <span>{ride.origin}</span>
-              <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
-              <span>{ride.destination}</span>
-            </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {ride.dateTime} · {ride.vehicle}
-            </p>
-            {ride.passengers && ride.passengers.length > 0 && (
-              <div className="flex items-center gap-1 mt-2">
-                {ride.passengers.slice(0, 3).map((p, i) => (
-                  <div key={p.id || i} className="w-6 h-6 rounded-full bg-gradient-to-br from-blue-400 to-indigo-500 border-2 border-white text-white text-[9px] font-bold flex items-center justify-center -ml-1 first:ml-0">
-                    {String.fromCharCode(65 + i)}
-                  </div>
-                ))}
-                <span className="text-xs text-slate-500 ml-1">{ride.passengerCount} Passenger{ride.passengerCount !== 1 ? 's' : ''}</span>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Right: Rating + Status */}
-        <div className="flex flex-col items-start sm:items-end gap-2 sm:flex-shrink-0">
-          {ride.ratingReceived !== undefined && (
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-slate-500">Rating Received:</span>
-              <StarRatingDisplay rating={ride.ratingReceived} />
-            </div>
-          )}
-          
-          {submittedRating !== null && (
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-slate-500">Your Rating Given:</span>
-              <StarRatingDisplay rating={submittedRating} />
-            </div>
-          )}
-
-          <div className="flex items-center gap-2">
-            {ride.status === 'completed' && ride.ratingReceived === undefined && submittedRating === null && !showRatingForm && (
-              <button
-                onClick={() => setShowRatingForm(true)}
-                className="text-xs font-bold px-3 py-1.5 rounded-lg border border-[#2563EB] text-[#2563EB] hover:bg-blue-50 transition cursor-pointer"
-              >
-                Rate Ride
-              </button>
-            )}
-            <span className={`text-xs font-bold uppercase tracking-wider px-3 py-1 rounded-full border ${statusStyles[ride.status] || statusStyles.completed}`}>
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h3 className="font-bold text-[#141413] text-base">
+              {ride.origin} → {ride.destination}
+            </h3>
+            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#ECECE4] text-[#141413] capitalize">
               {ride.status}
             </span>
           </div>
+          <p className="text-xs text-[#52524C] num-tabular">
+            {formattedDate} · {isDriver ? 'You drove' : `Driver: ${ride.driver?.name}`} ·{' '}
+            {ride.costShare > 0 ? `${CURRENCY} ${ride.costShare}` : 'Free Split'}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2.5 flex-wrap">
+          {submittedRating && (
+            <span className="inline-flex items-center gap-1 text-xs font-bold text-[#0E7C5B] bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl num-tabular">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              Rated {submittedRating.score}/5
+            </span>
+          )}
+          {canRateDriver && !showRateForm && (
+            <button
+              type="button"
+              onClick={() => setShowRateForm(true)}
+              className="text-xs font-bold bg-[#C1F11D] hover:bg-[#B2E212] text-[#141413] px-3.5 py-2 rounded-xl transition-colors cursor-pointer"
+            >
+              Rate Driver
+            </button>
+          )}
+          <Link
+            to={`/rides/${ride.id}`}
+            className="inline-flex items-center gap-1 text-xs font-bold text-[#141413] border border-[#DFDFD6] hover:bg-[#F6F6F1] px-3.5 py-2 rounded-xl transition-colors"
+          >
+            Open
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
         </div>
       </div>
 
-      {/* Expanded Rating Form */}
-      {showRatingForm && (
-        <div className="w-full pt-4 border-t border-slate-100 flex flex-col gap-3 animate-slide-up">
-          <p className="text-xs font-bold text-[#0A1F44]">Rate & Review Ride</p>
-          
-          <div className="flex items-center gap-1">
+      {showRateForm && (
+        <form onSubmit={handleReviewSubmit} className="mt-4 pt-4 border-t border-[#ECECE4] space-y-3">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-[#52524C]">Your rating:</span>
             {[1, 2, 3, 4, 5].map((star) => (
               <button
                 key={star}
                 type="button"
-                onClick={() => setSelectedRating(star)}
-                className="hover:scale-110 transition cursor-pointer text-slate-200"
+                onClick={() => setSelectedScore(star)}
+                aria-label={`Rate ${star} stars`}
+                className="p-1 cursor-pointer"
               >
-                <Star className={`w-5 h-5 ${star <= selectedRating ? 'text-amber-400 fill-amber-400' : 'text-slate-300'}`} />
+                <Star
+                  className={`w-5 h-5 ${
+                    star <= selectedScore ? 'fill-[#141413] text-[#141413]' : 'text-[#CFCFC5]'
+                  }`}
+                />
               </button>
             ))}
           </div>
 
-          <textarea
+          <input
+            type="text"
             value={reviewText}
             onChange={(e) => setReviewText(e.target.value)}
-            placeholder="Write an optional review (e.g. safe driving, great conversation, on time...)"
-            rows={2}
-            className="w-full px-3 py-2.5 text-xs border border-slate-200 rounded-xl bg-slate-50 focus:outline-none focus:border-[#2563EB] transition-all resize-none text-slate-700 font-medium"
+            placeholder="Share punctual pickup or ride feedback (optional)"
+            maxLength={300}
+            className="w-full text-sm px-3.5 py-2.5 rounded-xl border border-[#DFDFD6] bg-[#F6F6F1] focus:bg-white focus:border-[#141413] focus:outline-none"
           />
 
-          <div className="flex gap-2 justify-end">
+          {submitError && <p className="text-xs text-red-600 font-medium">{submitError}</p>}
+
+          <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setShowRatingForm(false)}
-              className="px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg text-slate-500 hover:bg-slate-50 cursor-pointer"
+              onClick={() => setShowRateForm(false)}
+              className="text-xs font-semibold text-[#52524C] px-3 py-2 cursor-pointer"
             >
               Cancel
             </button>
             <button
-              type="button"
-              onClick={handleSubmitRating}
-              className="px-4 py-1.5 text-xs font-bold bg-[#14B8A6] hover:bg-teal-500 text-white rounded-lg transition shadow cursor-pointer"
+              type="submit"
+              disabled={submitting}
+              className="text-xs font-bold bg-[#141413] text-white px-4 py-2 rounded-xl hover:bg-[#2A2A27] disabled:opacity-50 cursor-pointer"
             >
-              Submit Review
+              {submitting ? 'Submitting...' : 'Submit Review'}
             </button>
           </div>
-        </div>
-      )}
-
-      {/* Submitted Review Display */}
-      {submittedRating !== null && submittedReviewText && (
-        <div className="w-full pt-2 border-t border-slate-50 text-xs">
-          <p className="text-slate-500 italic mt-0.5">"{submittedReviewText}"</p>
-        </div>
+        </form>
       )}
     </div>
   );

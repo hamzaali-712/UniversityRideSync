@@ -1,18 +1,5 @@
-/**
- * request.repository.js
- * ---------------------
- * THE ONLY file that imports the RideRequest model directly.
- * All other layers in this module access the DB through this file.
- */
-
 const RideRequest = require('./rideRequest.model');
 
-/**
- * Create a new ride request document.
- * Includes an initial 'pending' entry in statusHistory for audit trail.
- * @param {Object} data  - { riderId, rideId }
- * @returns {Promise<RideRequest>}
- */
 const createRequest = async ({ riderId, rideId }) => {
   const request = new RideRequest({
     riderId,
@@ -23,35 +10,27 @@ const createRequest = async ({ riderId, rideId }) => {
   return request.save();
 };
 
-/**
- * Find a single request by its Mongo _id.
- * @param {string} id
- * @returns {Promise<RideRequest|null>}
- */
+const reopenWithdrawnRequest = async (id) => {
+  return RideRequest.findOneAndUpdate(
+    { _id: id, status: 'withdrawn' },
+    {
+      $set: { status: 'pending', requestedAt: new Date() },
+      $push: { statusHistory: { status: 'pending', changedAt: new Date() } },
+    },
+    { new: true }
+  );
+};
+
 const findRequestById = async (id) => {
   return RideRequest.findById(id)
     .populate('riderId', 'name email')
     .populate('rideId', 'origin destination departureTime driver availableSeats status');
 };
 
-/**
- * Find a request by (riderId, rideId) — used for duplicate check.
- * @param {string} riderId
- * @param {string} rideId
- * @returns {Promise<RideRequest|null>}
- */
 const findExistingRequest = async (riderId, rideId) => {
   return RideRequest.findOne({ riderId, rideId });
 };
 
-/**
- * List all requests for a specific ride (owner's view).
- * @param {string} rideId
- * @param {Object} filters         - { status }
- * @param {number} [page=1]
- * @param {number} [limit=20]
- * @returns {Promise<{requests, total, page, totalPages}>}
- */
 const listRequestsByRide = async (rideId, filters = {}, page = 1, limit = 20) => {
   const query = { rideId };
   if (filters.status) query.status = filters.status;
@@ -60,7 +39,7 @@ const listRequestsByRide = async (rideId, filters = {}, page = 1, limit = 20) =>
 
   const [requests, total] = await Promise.all([
     RideRequest.find(query)
-      .populate('riderId', 'name email profilePhoto averageRating')
+      .populate('riderId', 'name university department profilePhoto averageRating totalRatings')
       .sort({ requestedAt: -1 })
       .skip(skip)
       .limit(limit)
@@ -71,14 +50,6 @@ const listRequestsByRide = async (rideId, filters = {}, page = 1, limit = 20) =>
   return { requests, total, page, totalPages: Math.ceil(total / limit) };
 };
 
-/**
- * List all requests sent by a specific rider (rider's view).
- * @param {string} riderId
- * @param {Object} filters  - { status }
- * @param {number} [page=1]
- * @param {number} [limit=20]
- * @returns {Promise<{requests, total, page, totalPages}>}
- */
 const listRequestsByRider = async (riderId, filters = {}, page = 1, limit = 20) => {
   const query = { riderId };
   if (filters.status) query.status = filters.status;
@@ -87,7 +58,14 @@ const listRequestsByRider = async (riderId, filters = {}, page = 1, limit = 20) 
 
   const [requests, total] = await Promise.all([
     RideRequest.find(query)
-      .populate('rideId', 'origin destination departureTime driver availableSeats status')
+      .populate({
+        path: 'rideId',
+        select: 'origin destination departureTime driver availableSeats totalSeats costShare ridePreference vehicleDescription status',
+        populate: {
+          path: 'driver',
+          select: 'name university department averageRating totalRatings profilePhoto',
+        },
+      })
       .sort({ requestedAt: -1 })
       .skip(skip)
       .limit(limit)
@@ -99,15 +77,12 @@ const listRequestsByRider = async (riderId, filters = {}, page = 1, limit = 20) 
 };
 
 /**
- * Update the status of a request and append a timestamped entry to statusHistory.
- * Atomic: uses findByIdAndUpdate, not read-then-save.
- * @param {string} id      - Request _id
- * @param {string} status  - New status value ('accepted' | 'rejected')
- * @returns {Promise<RideRequest|null>}
+ * Atomically transitions a 'pending' request to 'accepted' or 'rejected'.
+ * Returns null if another concurrent operation already changed its status.
  */
-const updateRequestStatus = async (id, status) => {
-  return RideRequest.findByIdAndUpdate(
-    id,
+const claimPendingRequest = async (id, status) => {
+  return RideRequest.findOneAndUpdate(
+    { _id: id, status: 'pending' },
     {
       $set: { status },
       $push: { statusHistory: { status, changedAt: new Date() } },
@@ -118,11 +93,56 @@ const updateRequestStatus = async (id, status) => {
     .populate('rideId', 'origin destination departureTime driver availableSeats status');
 };
 
+/**
+ * Atomically transitions a rider's own 'pending' or 'accepted' request to 'withdrawn'.
+ */
+const claimWithdrawRequest = async (id, riderId) => {
+  return RideRequest.findOneAndUpdate(
+    { _id: id, riderId, status: { $in: ['pending', 'accepted'] } },
+    {
+      $set: { status: 'withdrawn' },
+      $push: { statusHistory: { status: 'withdrawn', changedAt: new Date() } },
+    },
+    { new: false }
+  );
+};
+
+/**
+ * When a ride is cancelled, reject all pending/accepted requests and return accepted rider emails.
+ */
+const cancelRequestsForRide = async (rideId) => {
+  const accepted = await RideRequest.find({ rideId, status: 'accepted' })
+    .populate('riderId', 'email')
+    .lean();
+  const emails = accepted.map((r) => r.riderId?.email).filter(Boolean);
+
+  await RideRequest.updateMany(
+    { rideId, status: { $in: ['pending', 'accepted'] } },
+    {
+      $set: { status: 'rejected' },
+      $push: { statusHistory: { status: 'rejected', changedAt: new Date() } },
+    }
+  );
+
+  return emails;
+};
+
+const getAcceptedRideIdsForRider = async (riderId) => {
+  const accepted = await RideRequest.find({ riderId, status: 'accepted' })
+    .select('rideId')
+    .lean();
+  return accepted.map((r) => r.rideId);
+};
+
 module.exports = {
   createRequest,
+  reopenWithdrawnRequest,
   findRequestById,
   findExistingRequest,
   listRequestsByRide,
   listRequestsByRider,
-  updateRequestStatus,
+  claimPendingRequest,
+  claimWithdrawRequest,
+  cancelRequestsForRide,
+  getAcceptedRideIdsForRider,
 };

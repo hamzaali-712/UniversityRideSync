@@ -1,677 +1,386 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import {
-  Mail,
-  Lock,
-  User,
-  Phone,
-  ChevronRight,
-  ArrowLeft,
-  ArrowRight,
-  Eye,
-  EyeOff,
-  AlertCircle,
-  CheckCircle,
-} from 'lucide-react';
+import { Eye, EyeOff, Mail, Lock, User, Phone, GraduationCap, ShieldCheck, ArrowRight, Check } from 'lucide-react';
+import Navbar from '../components/Navbar';
+import Footer from '../components/Footer';
 import { useAuth } from '../../controllers/useAuth';
 
-function InputField({
-  label,
-  type = 'text',
-  placeholder,
-  value,
-  onChange,
-  onBlur,
-  error,
-  icon: Icon,
-  rightElement,
-  required = false,
-  testId,
-  helperText,
-  ...props
-}) {
-  return (
-    <div className="space-y-2">
-      <label className="block text-xs font-semibold text-slate-700">
-        {label}
-        {required && <span className="text-red-500 ml-1">*</span>}
-      </label>
-      <div className="relative">
-        {Icon && (
-          <Icon className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-        )}
-        <input
-          type={type}
-          value={value}
-          onChange={onChange}
-          onBlur={onBlur}
-          placeholder={placeholder}
-          required={required}
-          data-testid={testId}
-          className={`w-full ${Icon ? 'pl-12' : 'pl-4'} ${rightElement ? 'pr-12' : 'pr-4'} py-2.5 text-sm border rounded-lg bg-slate-50 transition-all focus:outline-none ${error
-            ? 'border-red-300 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
-            : 'border-slate-200 focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20'
-            }`}
-          {...props}
-        />
-        {rightElement && (
-          <div className="absolute right-4 top-1/2 -translate-y-1/2">{rightElement}</div>
-        )}
-      </div>
-      {helperText && !error && (
-        <p className="text-[10px] text-slate-400">{helperText}</p>
-      )}
-      {error && (
-        <div className="flex items-center gap-1 text-red-600 text-xs mt-1">
-          <AlertCircle className="w-3 h-3" />
-          <span>{error}</span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ErrorAlert({ message, onDismiss }) {
-  if (!message) return null;
-  return (
-    <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 flex items-center gap-3 animate-in fade-in">
-      <AlertCircle className="w-4 h-4 text-red-600 flex-shrink-0" />
-      <div className="flex-1">
-        <p className="text-red-800 text-sm font-medium">{message}</p>
-      </div>
-      {onDismiss && (
-        <button
-          onClick={onDismiss}
-          className="text-red-600 hover:text-red-700 font-semibold text-xs"
-        >
-          ✕
-        </button>
-      )}
-    </div>
-  );
-}
-
-function SuccessAlert({ message }) {
-  if (!message) return null;
-  return (
-    <div className="bg-green-50 border border-green-200 rounded-lg px-4 py-3 flex items-center gap-3 animate-in fade-in">
-      <CheckCircle className="w-4 h-4 text-green-600" />
-      <p className="text-green-800 text-sm font-medium">{message}</p>
-    </div>
-  );
-}
-
-function validateName(name) {
-  if (!name) return 'Full name is required';
-  if (name.trim().length < 2) return 'Name must be at least 2 characters';
-  if (!/^[a-zA-Z\s]+$/.test(name)) return 'Name can only contain letters and spaces';
-  return '';
-}
-
-function validateEmail(email) {
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!email) return 'Email is required';
-  if (!emailRegex.test(email)) return 'Please enter a valid email';
-  if (!email.endsWith('.edu') && !email.endsWith('.edu.pk')) {
-    return 'Only university email addresses (.edu or .edu.pk) are allowed';
-  }
-  return '';
-}
-
-function validatePhone(phone) {
-  if (!phone) return 'Phone number is required';
-  const phoneRegex = /^(\+92|0)?3[0-9]{9}$/;
-  if (!phoneRegex.test(phone.replace(/\s/g, '')))
-    return 'Enter a valid Pakistani mobile number (e.g. 03001234567)';
-  return '';
-}
-
-function validatePassword(password) {
-  if (!password) return 'Password is required';
-  if (password.length < 8) return 'Password must be at least 8 characters';
-  if (!/[A-Z]/.test(password)) return 'Must contain at least one uppercase letter';
-  if (!/[a-z]/.test(password)) return 'Must contain at least one lowercase letter';
-  if (!/[0-9]/.test(password)) return 'Must contain at least one number';
-  return '';
-}
-
-function validateConfirmPassword(password, confirmPassword) {
-  if (!confirmPassword) return 'Please confirm your password';
-  if (password !== confirmPassword) return 'Passwords do not match';
-  return '';
-}
-
-function getPasswordStrength(password) {
-  if (!password) return { score: 0, label: 'None', color: 'bg-slate-200' };
-  let score = 0;
-  if (password.length >= 8) score++;
-  if (/[A-Z]/.test(password)) score++;
-  if (/[a-z]/.test(password)) score++;
-  if (/[0-9]/.test(password)) score++;
-  const strengths = [
-    { score: 1, label: 'Weak', color: 'bg-red-500' },
-    { score: 2, label: 'Fair', color: 'bg-orange-500' },
-    { score: 3, label: 'Good', color: 'bg-yellow-500' },
-    { score: 4, label: 'Strong', color: 'bg-green-500' },
-  ];
-  return strengths[Math.min(score - 1, 3)] || { score: 0, label: 'None', color: 'bg-slate-200' };
-}
-
-function Step1Form({ formData, errors, touched, onChange, onBlur, onSubmit, isLoading }) {
-  const passwordStrength = getPasswordStrength(formData.password);
-
-  return (
-    <form onSubmit={onSubmit} className="space-y-4" noValidate>
-      <div className="text-center mb-6">
-        <h2 className="text-xl font-bold text-slate-900">Create Account</h2>
-        <p className="text-slate-500 text-sm mt-1">Fill in your details to get started</p>
-      </div>
-
-      <InputField
-        label="Full Name"
-        type="text"
-        placeholder="e.g. Ahmed Khan"
-        value={formData.name}
-        onChange={(e) => onChange('name', e.target.value)}
-        onBlur={() => onBlur('name')}
-        error={touched.name ? errors.name : ''}
-        icon={User}
-        required
-        testId="signup-name"
-      />
-
-      <InputField
-        label="University Email"
-        type="email"
-        placeholder="student@university.edu.pk"
-        value={formData.email}
-        onChange={(e) => onChange('email', e.target.value)}
-        onBlur={() => onBlur('email')}
-        error={touched.email ? errors.email : ''}
-        icon={Mail}
-        required
-        helperText="Must end in .edu or .edu.pk"
-        testId="signup-email"
-      />
-
-      <InputField
-        label="Phone Number"
-        type="tel"
-        placeholder="03001234567"
-        value={formData.phone}
-        onChange={(e) => onChange('phone', e.target.value)}
-        onBlur={() => onBlur('phone')}
-        error={touched.phone ? errors.phone : ''}
-        icon={Phone}
-        required
-        helperText="Pakistani mobile number"
-        testId="signup-phone"
-      />
-
-      <div className="space-y-2">
-        <label className="block text-xs font-semibold text-slate-700">
-          Password <span className="text-red-500">*</span>
-        </label>
-        <div className="relative">
-          <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-          <input
-            type={formData.showPassword ? 'text' : 'password'}
-            value={formData.password}
-            onChange={(e) => onChange('password', e.target.value)}
-            onBlur={() => onBlur('password')}
-            placeholder="••••••••"
-            required
-            data-testid="signup-password"
-            className={`w-full pl-12 pr-12 py-2.5 text-sm border rounded-lg bg-slate-50 transition-all focus:outline-none ${touched.password && errors.password
-              ? 'border-red-300 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
-              : 'border-slate-200 focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20'
-              }`}
-          />
-          <button
-            type="button"
-            onClick={() => onChange('showPassword', !formData.showPassword)}
-            className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors p-1"
-            aria-label={formData.showPassword ? 'Hide password' : 'Show password'}
-          >
-            {formData.showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-          </button>
-        </div>
-
-        {formData.password && (
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2 text-xs">
-              <div className="flex-1 h-1.5 bg-slate-200 rounded-full overflow-hidden">
-                <div
-                  className={`h-full ${passwordStrength.color} transition-all duration-300`}
-                  style={{ width: `${(passwordStrength.score / 4) * 100}%` }}
-                />
-              </div>
-              <span className="text-slate-600 font-medium text-[10px] min-w-fit">
-                {passwordStrength.label}
-              </span>
-            </div>
-            <ul className="text-[10px] text-slate-500 space-y-0.5">
-              <li className={/[A-Z]/.test(formData.password) ? 'text-green-600' : ''}>
-                ✓ Uppercase letter
-              </li>
-              <li className={/[a-z]/.test(formData.password) ? 'text-green-600' : ''}>
-                ✓ Lowercase letter
-              </li>
-              <li className={/[0-9]/.test(formData.password) ? 'text-green-600' : ''}>
-                ✓ Number
-              </li>
-              <li className={formData.password.length >= 8 ? 'text-green-600' : ''}>
-                ✓ At least 8 characters
-              </li>
-            </ul>
-          </div>
-        )}
-
-        {touched.password && errors.password && (
-          <div className="flex items-center gap-1 text-red-600 text-xs mt-1">
-            <AlertCircle className="w-3 h-3" />
-            <span>{errors.password}</span>
-          </div>
-        )}
-      </div>
-
-      <div className="space-y-2">
-        <label className="block text-xs font-semibold text-slate-700">
-          Confirm Password <span className="text-red-500">*</span>
-        </label>
-        <div className="relative">
-          <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-          <input
-            type={formData.showConfirmPassword ? 'text' : 'password'}
-            value={formData.confirmPassword}
-            onChange={(e) => onChange('confirmPassword', e.target.value)}
-            onBlur={() => onBlur('confirmPassword')}
-            placeholder="••••••••"
-            required
-            data-testid="signup-confirm-password"
-            className={`w-full pl-12 pr-12 py-2.5 text-sm border rounded-lg bg-slate-50 transition-all focus:outline-none ${touched.confirmPassword && errors.confirmPassword
-              ? 'border-red-300 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
-              : formData.confirmPassword && !errors.confirmPassword
-                ? 'border-green-300 focus:border-green-500 focus:ring-2 focus:ring-green-500/20'
-                : 'border-slate-200 focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20'
-              }`}
-          />
-          <button
-            type="button"
-            onClick={() => onChange('showConfirmPassword', !formData.showConfirmPassword)}
-            className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors p-1"
-            aria-label={formData.showConfirmPassword ? 'Hide password' : 'Show password'}
-          >
-            {formData.showConfirmPassword ? (
-              <EyeOff className="w-4 h-4" />
-            ) : (
-              <Eye className="w-4 h-4" />
-            )}
-          </button>
-        </div>
-        {formData.confirmPassword && !errors.confirmPassword && (
-          <div className="flex items-center gap-1 text-green-600 text-xs mt-1">
-            <CheckCircle className="w-3 h-3" />
-            <span>Passwords match</span>
-          </div>
-        )}
-        {touched.confirmPassword && errors.confirmPassword && (
-          <div className="flex items-center gap-1 text-red-600 text-xs mt-1">
-            <AlertCircle className="w-3 h-3" />
-            <span>{errors.confirmPassword}</span>
-          </div>
-        )}
-      </div>
-
-      <label className="flex items-start gap-2 text-sm text-slate-600 cursor-pointer py-1 hover:text-slate-700 transition-colors">
-        <input
-          type="checkbox"
-          checked={formData.agreeToTerms}
-          onChange={(e) => onChange('agreeToTerms', e.target.checked)}
-          className="w-4 h-4 mt-0.5 rounded accent-teal-500 cursor-pointer flex-shrink-0"
-          data-testid="signup-terms"
-        />
-        <span className="text-xs">
-          I agree to the{' '}
-          <Link to="/terms" className="text-teal-600 font-semibold hover:text-teal-700">
-            Terms of Service
-          </Link>{' '}
-          and{' '}
-          <Link to="/privacy" className="text-teal-600 font-semibold hover:text-teal-700">
-            Privacy Policy
-          </Link>
-        </span>
-      </label>
-      {touched.agreeToTerms && errors.agreeToTerms && (
-        <div className="flex items-center gap-1 text-red-600 text-xs -mt-2">
-          <AlertCircle className="w-3 h-3" />
-          <span>{errors.agreeToTerms}</span>
-        </div>
-      )}
-
-      <button
-        type="submit"
-        disabled={isLoading || !formData.agreeToTerms}
-        data-testid="signup-step1-submit"
-        className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-teal-500 to-teal-600 hover:from-teal-600 hover:to-teal-700 disabled:from-slate-300 disabled:to-slate-400 text-white font-semibold py-2.5 rounded-lg transition-all duration-200 mt-6 disabled:opacity-70 disabled:cursor-not-allowed"
-      >
-        {isLoading ? (
-          <>
-            <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-            <span>Creating Account...</span>
-          </>
-        ) : (
-          <>
-            Continue
-            <ChevronRight className="w-4 h-4" />
-          </>
-        )}
-      </button>
-
-      <div className="flex items-center gap-3 my-4">
-        <div className="flex-1 h-px bg-slate-200"></div>
-        <span className="text-xs text-slate-400 font-medium">OR</span>
-        <div className="flex-1 h-px bg-slate-200"></div>
-      </div>
-
-      <p className="text-center text-xs text-slate-600 mt-4">
-        Already have an account?{' '}
-        <Link
-          to="/login"
-          className="text-teal-600 font-semibold hover:text-teal-700 transition-colors"
-        >
-          Sign in
-        </Link>
-      </p>
-    </form>
-  );
-}
-
-function Step2Form({ email, otp, onOtpChange, onOtpKeyDown, onSubmit, onBack, onResend, error, isLoading, success }) {
-  const otpComplete = otp.every((digit) => digit !== '');
-
-  return (
-    <form onSubmit={onSubmit} className="space-y-5" noValidate>
-      <div className="text-center mb-6">
-        <div className="w-12 h-12 bg-teal-50 rounded-full flex items-center justify-center mx-auto mb-3">
-          <Mail className="w-6 h-6 text-teal-600" />
-        </div>
-        <h2 className="text-xl font-bold text-slate-900">Verify Your Email</h2>
-        <p className="text-slate-500 text-sm mt-1">
-          We sent a 6-digit code to{' '}
-          <strong className="text-slate-700 break-all">{email}</strong>
-        </p>
-      </div>
-
-      <div className="flex justify-between gap-2">
-        {otp.map((digit, idx) => (
-          <input
-            key={idx}
-            id={`otp-${idx}`}
-            type="text"
-            inputMode="numeric"
-            maxLength={1}
-            value={digit}
-            onChange={(e) => onOtpChange(idx, e.target.value)}
-            onKeyDown={(e) => onOtpKeyDown(idx, e)}
-            data-testid={`otp-input-${idx}`}
-            className="w-12 h-14 text-center text-2xl font-bold border-2 border-slate-200 rounded-lg bg-slate-50 focus:outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 transition-all hover:border-slate-300"
-            placeholder="•"
-          />
-        ))}
-      </div>
-
-      <ErrorAlert message={error} />
-      <SuccessAlert message={success} />
-
-      <div className="flex gap-3">
-        <button
-          type="button"
-          onClick={onBack}
-          className="flex-1 flex items-center justify-center gap-2 border border-slate-300 hover:bg-slate-50 hover:border-slate-400 text-slate-700 font-semibold py-2.5 rounded-lg transition-all text-sm"
-        >
-          <ArrowLeft className="w-4 h-4" /> Back
-        </button>
-        <button
-          type="submit"
-          disabled={!otpComplete || isLoading}
-          data-testid="signup-step2-submit"
-          className="flex-1 flex items-center justify-center gap-2 bg-gradient-to-r from-teal-500 to-teal-600 hover:from-teal-600 hover:to-teal-700 disabled:from-slate-300 disabled:to-slate-400 text-white font-semibold py-2.5 rounded-lg transition-all text-sm disabled:opacity-70 disabled:cursor-not-allowed"
-        >
-          {isLoading ? (
-            <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-          ) : (
-            <>
-              Verify & Register <ArrowRight className="w-4 h-4" />
-            </>
-          )}
-        </button>
-      </div>
-
-      <p className="text-center text-xs text-slate-400">
-        Didn't receive the code?{' '}
-        <button
-          type="button"
-          onClick={onResend}
-          className="text-teal-600 font-semibold hover:text-teal-700 transition-colors bg-transparent border-0 cursor-pointer"
-        >
-          Resend
-        </button>
-      </p>
-    </form>
-  );
-}
-
 export default function SignupPage() {
-  const { register, verifyOtp, resendOtp, loading, error: authError } = useAuth();
+  const { register, verifyOtp, resendOtp, loading, error, setError } = useAuth();
   const navigate = useNavigate();
 
   const [step, setStep] = useState(1);
-  const [success, setSuccess] = useState('');
-  const [resendMessage, setResendMessage] = useState('');
-
-  const [formData, setFormData] = useState({
+  const [form, setForm] = useState({
     name: '',
     email: '',
     phone: '',
+    university: '',
+    department: '',
     password: '',
-    confirmPassword: '',
-    showPassword: false,
-    showConfirmPassword: false,
-    agreeToTerms: false,
+    agreeTerms: false,
   });
-
-  const [otp, setOtp] = useState(['', '', '', '', '', '']);
-
-  const [errors, setErrors] = useState({
-    name: '',
-    email: '',
-    phone: '',
-    password: '',
-    confirmPassword: '',
-    agreeToTerms: '',
-    otp: '',
-  });
-
-  const [touched, setTouched] = useState({
-    name: false,
-    email: false,
-    phone: false,
-    password: false,
-    confirmPassword: false,
-    agreeToTerms: false,
-  });
+  const [showPassword, setShowPassword] = useState(false);
+  const [localError, setLocalError] = useState('');
+  const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [infoMessage, setInfoMessage] = useState('');
+  const otpRefs = useRef([]);
 
   useEffect(() => {
-    if (touched.name) setErrors((p) => ({ ...p, name: validateName(formData.name) }));
-  }, [formData.name, touched.name]);
+    if (resendCooldown <= 0) return;
+    const timer = setTimeout(() => setResendCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
 
-  useEffect(() => {
-    if (touched.email) setErrors((p) => ({ ...p, email: validateEmail(formData.email) }));
-  }, [formData.email, touched.email]);
+  const update = (field) => (e) => {
+    const val = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+    setForm((prev) => ({ ...prev, [field]: val }));
+  };
 
-  useEffect(() => {
-    if (touched.phone) setErrors((p) => ({ ...p, phone: validatePhone(formData.phone) }));
-  }, [formData.phone, touched.phone]);
+  const passwordChecks = {
+    length: form.password.length >= 8,
+    upper: /[A-Z]/.test(form.password),
+    lower: /[a-z]/.test(form.password),
+    number: /\d/.test(form.password),
+  };
 
-  useEffect(() => {
-    if (touched.password) setErrors((p) => ({ ...p, password: validatePassword(formData.password) }));
-  }, [formData.password, touched.password]);
+  const handleRegister = async (e) => {
+    e.preventDefault();
+    setLocalError('');
+    setError(null);
 
-  useEffect(() => {
-    if (touched.confirmPassword)
-      setErrors((p) => ({
-        ...p,
-        confirmPassword: validateConfirmPassword(formData.password, formData.confirmPassword),
-      }));
-  }, [formData.password, formData.confirmPassword, touched.confirmPassword]);
-
-  const handleFieldChange = useCallback((field, value) => {
-    setFormData((prev) => ({ ...prev, [field]: value }));
-  }, []);
-
-  const handleFieldBlur = useCallback((field) => {
-    setTouched((prev) => ({ ...prev, [field]: true }));
-  }, []);
-
-  const handleStep1Submit = useCallback(
-    async (e) => {
-      e.preventDefault();
-      setSuccess('');
-      setResendMessage('');
-
-      const nameError = validateName(formData.name);
-      const emailError = validateEmail(formData.email);
-      const phoneError = validatePhone(formData.phone);
-      const passwordError = validatePassword(formData.password);
-      const confirmPasswordError = validateConfirmPassword(formData.password, formData.confirmPassword);
-      const termsError = !formData.agreeToTerms ? 'You must agree to the Terms of Service' : '';
-
-      setErrors({ name: nameError, email: emailError, phone: phoneError, password: passwordError, confirmPassword: confirmPasswordError, agreeToTerms: termsError, otp: '' });
-      setTouched({ name: true, email: true, phone: true, password: true, confirmPassword: true, agreeToTerms: true });
-
-      if (nameError || emailError || phoneError || passwordError || confirmPasswordError || termsError) return;
-
-      try {
-        await register({
-          name: formData.name,
-          email: formData.email,
-          password: formData.password,
-          phone: formData.phone || undefined,
-        });
-        setStep(2);
-      } catch (err) {
-        setErrors((prev) => ({ ...prev, email: err.message || 'Registration failed' }));
-      }
-    },
-    [formData, register]
-  );
-
-  const handleOtpChange = useCallback(
-    (index, value) => {
-      if (!/^\d*$/.test(value)) return;
-      const newOtp = [...otp];
-      newOtp[index] = value;
-      setOtp(newOtp);
-      if (value && index < 5) {
-        document.getElementById(`otp-${index + 1}`)?.focus();
-      }
-    },
-    [otp]
-  );
-
-  const handleOtpKeyDown = useCallback(
-    (index, e) => {
-      if (e.key === 'Backspace' && !otp[index] && index > 0) {
-        document.getElementById(`otp-${index - 1}`)?.focus();
-      }
-    },
-    [otp]
-  );
-
-  const handleResend = useCallback(async () => {
-    setResendMessage('');
-    try {
-      await resendOtp(formData.email);
-      setResendMessage('A new verification code has been sent!');
-    } catch (err) {
-      setErrors((prev) => ({ ...prev, otp: err.message || 'Failed to resend code' }));
+    const emailLower = form.email.trim().toLowerCase();
+    if (!/\.edu(\.[a-z]{2})?$|\.ac\.[a-z]{2}$/i.test(emailLower.split('@')[1] || '')) {
+      setLocalError('Please use a valid university email address (.edu or .edu.pk).');
+      return;
     }
-  }, [formData.email, resendOtp]);
 
-  const handleStep2Submit = useCallback(
-    async (e) => {
-      e.preventDefault();
-      const enteredOtp = otp.join('');
+    if (!Object.values(passwordChecks).every(Boolean)) {
+      setLocalError('Password must be 8+ characters with uppercase, lowercase, and a number.');
+      return;
+    }
 
-      if (enteredOtp.length < 6) {
-        setErrors((prev) => ({ ...prev, otp: 'Please enter all 6 digits' }));
-        return;
-      }
+    if (!form.agreeTerms) {
+      setLocalError('Please accept the Terms of Service and Privacy Policy.');
+      return;
+    }
 
-      setErrors((prev) => ({ ...prev, otp: '' }));
+    try {
+      const res = await register({
+        name: form.name.trim(),
+        email: emailLower,
+        password: form.password,
+        phone: form.phone.trim() || undefined,
+        university: form.university.trim() || undefined,
+        department: form.department.trim() || undefined,
+      });
+      setInfoMessage(res.message || `We sent a 6-digit code to ${emailLower}`);
+      setResendCooldown(60);
+      setStep(2);
+    } catch {
+      // Handled by AuthContext error
+    }
+  };
 
-      try {
-        await verifyOtp(formData.email, enteredOtp);
-        setSuccess('Account created! Redirecting...');
-        setTimeout(() => navigate('/dashboard'), 500);
-      } catch (err) {
-        setErrors((prev) => ({ ...prev, otp: err.message || 'Verification failed' }));
-      }
-    },
-    [formData.email, otp, verifyOtp, navigate]
-  );
+  const handleOtpChange = (index, val) => {
+    if (!/^\d*$/.test(val)) return;
+    const next = [...otpDigits];
+    next[index] = val.slice(-1);
+    setOtpDigits(next);
+    if (val && index < 5) {
+      otpRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleOtpKeyDown = (index, e) => {
+    if (e.key === 'Backspace' && !otpDigits[index] && index > 0) {
+      otpRefs.current[index - 1]?.focus();
+    }
+  };
+
+  const handleOtpPaste = (e) => {
+    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+    if (!pasted) return;
+    const next = Array.from({ length: 6 }, (_, i) => pasted[i] || '');
+    setOtpDigits(next);
+  };
+
+  const handleVerifyOtp = async (e) => {
+    e.preventDefault();
+    setLocalError('');
+    const otp = otpDigits.join('');
+    if (otp.length !== 6) {
+      setLocalError('Please enter the complete 6-digit verification code.');
+      return;
+    }
+
+    try {
+      await verifyOtp(form.email.trim().toLowerCase(), otp);
+      navigate('/dashboard', { replace: true });
+    } catch {
+      // Handled by AuthContext
+    }
+  };
+
+  const handleResend = async () => {
+    if (resendCooldown > 0) return;
+    setLocalError('');
+    try {
+      const res = await resendOtp(form.email.trim().toLowerCase());
+      setInfoMessage(res.message || 'A fresh verification code was sent.');
+      setResendCooldown(60);
+    } catch {
+      // Handled by AuthContext
+    }
+  };
+
+  const displayError = localError || error;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 flex items-center justify-center p-4 relative overflow-hidden">
-      <div className="absolute top-0 right-0 w-96 h-96 bg-teal-500/10 rounded-full blur-3xl -z-10"></div>
-      <div className="absolute bottom-0 left-0 w-96 h-96 bg-blue-500/10 rounded-full blur-3xl -z-10"></div>
+    <div className="min-h-screen bg-[#F6F6F1] flex flex-col">
+      <Navbar />
 
-      <div className="w-full max-w-md">
-        <div className="text-center mt-8 mb-4">
-          <p className="text-slate-300 text-xl text-center">Create your UniRideSync account</p>
-        </div>
-
-        <div className="bg-white/95 backdrop-blur-sm rounded-xl shadow-xl overflow-hidden border border-white/20">
-          <div
-            className="h-28 bg-cover bg-center relative sm:h-32"
-            style={{
-              backgroundImage: 'url(/signup.jpg)',
-              backgroundPosition: 'center',
-            }}
-          >
-            <div className="absolute inset-0 bg-gradient-to-b from-black/30 to-white"></div>
+      <main className="flex-1 flex items-center justify-center px-4 py-10">
+        <div className="w-full max-w-lg bg-white rounded-3xl border border-[#DFDFD6] shadow-sm overflow-hidden">
+          <div className="bg-[#141413] px-7 py-6 text-white">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#C1F11D] text-[#141413] mb-3">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              Step {step} of 2 · Students Only
+            </span>
+            <h1 className="font-display text-2xl font-bold">
+              {step === 1 ? 'Create your university account' : 'Verify your university inbox'}
+            </h1>
+            <p className="text-xs text-white/75 mt-1">
+              {step === 1
+                ? 'Active .edu or .edu.pk email required to keep campus rides student-exclusive.'
+                : `Enter the 6-digit OTP sent to ${form.email}`}
+            </p>
           </div>
 
-          <div className="px-6 py-6 sm:px-8">
-            {step === 1 && (
-              <Step1Form
-                formData={formData}
-                errors={errors}
-                touched={touched}
-                onChange={handleFieldChange}
-                onBlur={handleFieldBlur}
-                onSubmit={handleStep1Submit}
-                isLoading={loading}
-              />
+          <div className="p-7">
+            {displayError && (
+              <div role="alert" className="mb-5 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-sm">
+                {displayError}
+              </div>
             )}
-            {step === 2 && (
-              <Step2Form
-                email={formData.email}
-                otp={otp}
-                onOtpChange={handleOtpChange}
-                onOtpKeyDown={handleOtpKeyDown}
-                onSubmit={handleStep2Submit}
-                onBack={() => setStep(1)}
-                onResend={handleResend}
-                error={errors.otp || authError}
-                isLoading={loading}
-                success={success || resendMessage}
-              />
+
+            {infoMessage && step === 2 && !displayError && (
+              <div className="mb-5 bg-emerald-50 border border-emerald-200 text-[#0E7C5B] px-4 py-3 rounded-xl text-sm">
+                {infoMessage}
+              </div>
             )}
+
+            {step === 1 ? (
+              <form onSubmit={handleRegister} className="space-y-4">
+                <div>
+                  <label htmlFor="signup-name" className="block text-xs font-bold uppercase tracking-wider text-[#52524C] mb-1.5">
+                    Full Name
+                  </label>
+                  <div className="relative">
+                    <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#52524C]" />
+                    <input
+                      id="signup-name"
+                      type="text"
+                      required
+                      value={form.name}
+                      onChange={update('name')}
+                      placeholder="e.g. Hamza Ali"
+                      className="w-full pl-10 pr-4 py-3 text-sm rounded-xl border border-[#DFDFD6] bg-[#F6F6F1] focus:bg-white focus:border-[#141413] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="signup-email" className="block text-xs font-bold uppercase tracking-wider text-[#52524C] mb-1.5">
+                    University Email (.edu / .edu.pk)
+                  </label>
+                  <div className="relative">
+                    <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#52524C]" />
+                    <input
+                      id="signup-email"
+                      type="email"
+                      required
+                      value={form.email}
+                      onChange={update('email')}
+                      placeholder="student@uet.edu.pk"
+                      className="w-full pl-10 pr-4 py-3 text-sm rounded-xl border border-[#DFDFD6] bg-[#F6F6F1] focus:bg-white focus:border-[#141413] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="signup-uni" className="block text-xs font-bold uppercase tracking-wider text-[#52524C] mb-1.5">
+                      University (optional)
+                    </label>
+                    <div className="relative">
+                      <GraduationCap className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#52524C]" />
+                      <input
+                        id="signup-uni"
+                        type="text"
+                        value={form.university}
+                        onChange={update('university')}
+                        placeholder="e.g. UET Lahore"
+                        className="w-full pl-10 pr-3 py-3 text-sm rounded-xl border border-[#DFDFD6] bg-[#F6F6F1] focus:bg-white focus:border-[#141413] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor="signup-phone" className="block text-xs font-bold uppercase tracking-wider text-[#52524C] mb-1.5">
+                      Phone (optional)
+                    </label>
+                    <div className="relative">
+                      <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#52524C]" />
+                      <input
+                        id="signup-phone"
+                        type="tel"
+                        value={form.phone}
+                        onChange={update('phone')}
+                        placeholder="+92 300 1234567"
+                        className="w-full pl-10 pr-3 py-3 text-sm rounded-xl border border-[#DFDFD6] bg-[#F6F6F1] focus:bg-white focus:border-[#141413] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="signup-password" className="block text-xs font-bold uppercase tracking-wider text-[#52524C] mb-1.5">
+                    Password
+                  </label>
+                  <div className="relative">
+                    <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#52524C]" />
+                    <input
+                      id="signup-password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      value={form.password}
+                      onChange={update('password')}
+                      placeholder="Create a strong password"
+                      className="w-full pl-10 pr-11 py-3 text-sm rounded-xl border border-[#DFDFD6] bg-[#F6F6F1] focus:bg-white focus:border-[#141413] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((p) => !p)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#52524C] hover:text-[#141413] cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 mt-2 text-xs">
+                    {[
+                      ['length', '8+ characters'],
+                      ['upper', 'Uppercase letter'],
+                      ['lower', 'Lowercase letter'],
+                      ['number', 'Number (0-9)'],
+                    ].map(([key, label]) => (
+                      <span
+                        key={key}
+                        className={`inline-flex items-center gap-1 ${
+                          passwordChecks[key] ? 'text-[#0E7C5B] font-semibold' : 'text-[#52524C]'
+                        }`}
+                      >
+                        <Check className="w-3 h-3" />
+                        {label}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <label className="flex items-start gap-2.5 text-xs text-[#52524C] cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={form.agreeTerms}
+                    onChange={update('agreeTerms')}
+                    className="mt-0.5 rounded border-[#DFDFD6] accent-[#141413]"
+                  />
+                  <span>
+                    I confirm I am an active university student and agree to the{' '}
+                    <Link to="/terms" className="font-bold text-[#141413] underline">
+                      Terms of Service
+                    </Link>{' '}
+                    and{' '}
+                    <Link to="/privacy" className="font-bold text-[#141413] underline">
+                      Privacy Policy
+                    </Link>.
+                  </span>
+                </label>
+
+                <button
+                  id="signup-submit"
+                  type="submit"
+                  disabled={loading}
+                  className="w-full inline-flex items-center justify-center gap-2 bg-[#C1F11D] hover:bg-[#B2E212] text-[#141413] font-bold py-3.5 rounded-xl border border-[#141413]/15 transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  {loading ? 'Creating account...' : (
+                    <>
+                      Send Verification Code
+                      <ArrowRight className="w-4 h-4" />
+                    </>
+                  )}
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleVerifyOtp} className="space-y-5">
+                <div className="flex justify-center gap-2" onPaste={handleOtpPaste}>
+                  {otpDigits.map((digit, idx) => (
+                    <input
+                      key={idx}
+                      ref={(el) => {
+                        otpRefs.current[idx] = el;
+                      }}
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={1}
+                      value={digit}
+                      onChange={(e) => handleOtpChange(idx, e.target.value)}
+                      onKeyDown={(e) => handleOtpKeyDown(idx, e)}
+                      aria-label={`Verification digit ${idx + 1}`}
+                      className="w-11 h-13 sm:w-12 sm:h-14 text-center text-xl font-extrabold rounded-xl border border-[#DFDFD6] bg-[#F6F6F1] focus:bg-white focus:border-[#141413] focus:outline-none num-tabular"
+                    />
+                  ))}
+                </div>
+
+                <button
+                  id="verify-otp-submit"
+                  type="submit"
+                  disabled={loading}
+                  className="w-full bg-[#C1F11D] hover:bg-[#B2E212] text-[#141413] font-bold py-3.5 rounded-xl border border-[#141413]/15 transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  {loading ? 'Verifying...' : 'Verify & Enter UniRideSync'}
+                </button>
+
+                <div className="flex items-center justify-between text-xs text-[#52524C]">
+                  <button
+                    type="button"
+                    onClick={() => setStep(1)}
+                    className="font-semibold hover:text-[#141413] cursor-pointer"
+                  >
+                    Change email
+                  </button>
+                  <button
+                    type="button"
+                    disabled={resendCooldown > 0 || loading}
+                    onClick={handleResend}
+                    className="font-bold text-[#141413] disabled:opacity-50 cursor-pointer num-tabular"
+                  >
+                    {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend OTP'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <p className="text-center text-sm text-[#52524C] mt-6">
+              Already verified?{' '}
+              <Link to="/login" className="font-bold text-[#141413] hover:underline">
+                Sign in
+              </Link>
+            </p>
           </div>
         </div>
-      </div>
+      </main>
+
+      <Footer />
     </div>
   );
 }

@@ -1,9 +1,12 @@
 const request = require('supertest');
+const jwt = require('jsonwebtoken');
+
+process.env.JWT_SECRET = process.env.JWT_SECRET || 'testsecret';
+process.env.JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'testrefreshsecret';
+
 const app = require('../src/app');
 const { connectDb, closeDb, clearDb } = require('./utils/db');
 const User = require('../src/modules/auth/user.model');
-const Ride = require('../src/modules/rides/ride.model');
-const jwt = require('jsonwebtoken');
 
 jest.setTimeout(60000);
 
@@ -20,45 +23,51 @@ afterAll(async () => {
 });
 
 const generateToken = (userId) => {
-  return jwt.sign({ id: userId }, process.env.JWT_SECRET || 'testsecret', { expiresIn: '1h' });
+  return jwt.sign({ sub: userId.toString(), role: 'student' }, process.env.JWT_SECRET, { expiresIn: '1h' });
 };
 
-describe('Integration Tests (Happy Path)', () => {
+describe('Integration Tests (API & Express 5)', () => {
   let token;
-  let userId;
 
   beforeEach(async () => {
-    process.env.JWT_SECRET = 'testsecret';
     const user = await User.create({
-      name: 'Integration User',
-      email: 'int@uni.edu',
-      password: 'password123',
-      isVerified: true
+      name: 'Integration Student',
+      email: 'int@uet.edu.pk',
+      password: 'Password123',
+      university: 'UET Lahore',
+      isVerified: true,
     });
-    userId = user._id;
-    token = generateToken(userId);
+    token = generateToken(user._id);
   });
 
-  it('Auth - Health Check', async () => {
+  it('GET /health returns connected DB status', async () => {
     const res = await request(app).get('/health');
     expect(res.status).toBe(200);
+    expect(res.body.db).toBe('connected');
   });
 
-  it('Rides - Create a Ride', async () => {
-    const res = await request(app)
+  it('POST /api/v1/rides creates a ride and GET /api/v1/rides validates query safely under Express 5', async () => {
+    const createRes = await request(app)
       .post('/api/v1/rides')
       .set('Authorization', `Bearer ${token}`)
       .send({
-        origin: 'Campus',
-        destination: 'Downtown',
-        departureTime: new Date(Date.now() + 86400000).toISOString(), // Tomorrow
-        availableSeats: 3,
-        price: 15
+        origin: 'Johar Town',
+        destination: 'UET Main Campus',
+        departureTime: new Date(Date.now() + 86400000).toISOString(),
+        totalSeats: 3,
+        costShare: 250,
+        ridePreference: 'any',
       });
-    expect(res.status).toBe(201);
-    expect(res.body.data.origin).toBe('Campus');
+
+    expect(createRes.status).toBe(201);
+    expect(createRes.body.data.origin).toBe('Johar Town');
+    expect(createRes.body.data.costShare).toBe(250);
+
+    const listRes = await request(app)
+      .get('/api/v1/rides?minSeats=1&sort=departure_asc&limit=10');
+
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.data.rides).toHaveLength(1);
+    expect(listRes.body.data.rides[0].driver.email).toBeUndefined();
   });
-  
-  // Note: Full E2E for ratings requires seeding a completed ride and accepted requests, which is extensive.
-  // The small subset validates the framework and API mounting.
 });

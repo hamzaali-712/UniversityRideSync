@@ -1,19 +1,12 @@
 const ChatMessage = require('./chatbot.model');
 
-/**
- * Persists a new chat message to the DB
- */
 const saveMessage = async (data) => {
   const msg = new ChatMessage(data);
   return msg.save();
 };
 
-/**
- * Retrieve the last N messages for a conversation
- * Ranked by createdAt ASC so it forms a logical chat log
- */
-const getConversationHistory = async (conversationId, limit = 15) => {
-  const messages = await ChatMessage.find({ conversationId })
+const getConversationHistory = async (userId, conversationId, limit = 15) => {
+  const messages = await ChatMessage.find({ userId, conversationId })
     .sort({ createdAt: -1 })
     .limit(limit)
     .lean();
@@ -21,7 +14,12 @@ const getConversationHistory = async (conversationId, limit = 15) => {
   return messages.reverse();
 };
 
+const clearConversationHistory = async (userId, conversationId) => {
+  await ChatMessage.deleteMany({ userId, conversationId });
+};
+
 module.exports = {
   saveMessage,
   getConversationHistory,
+  clearConversationHistory,
 };

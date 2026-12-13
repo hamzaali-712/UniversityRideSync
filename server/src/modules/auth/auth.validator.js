@@ -1,13 +1,5 @@
-/**
- * auth.validator.js
- * -----------------
- * Joi schemas for every auth route.
- * Wired through the existing validate() middleware.
- */
-
 const Joi = require('joi');
 
-/** Common password rules — reused across schemas */
 const passwordSchema = Joi.string()
   .min(8)
   .max(128)
@@ -19,6 +11,16 @@ const passwordSchema = Joi.string()
     'string.min': 'Password must be at least 8 characters',
     'string.max': 'Password must not exceed 128 characters',
     'any.required': 'Password is required',
+  });
+
+const otpFieldSchema = Joi.string()
+  .length(6)
+  .pattern(/^\d+$/)
+  .required()
+  .messages({
+    'string.length': 'OTP must be exactly 6 digits',
+    'string.pattern.base': 'OTP must contain only digits',
+    'any.required': 'OTP is required',
   });
 
 const registerSchema = Joi.object({
@@ -39,23 +41,28 @@ const registerSchema = Joi.object({
     .messages({
       'string.pattern.base': 'Phone number format is invalid',
     }),
+  university: Joi.string().trim().max(100).optional().allow(null, ''),
+  department: Joi.string().trim().max(80).optional().allow(null, ''),
+  graduationYear: Joi.string().trim().max(20).optional().allow(null, ''),
 });
 
 const verifyOtpSchema = Joi.object({
   email: Joi.string().email({ tlds: { allow: false } }).lowercase().required(),
-  otp: Joi.string()
-    .length(6)
-    .pattern(/^\d+$/)
-    .required()
-    .messages({
-      'string.length': 'OTP must be exactly 6 digits',
-      'string.pattern.base': 'OTP must contain only digits',
-      'any.required': 'OTP is required',
-    }),
+  otp: otpFieldSchema,
 });
 
 const resendOtpSchema = Joi.object({
   email: Joi.string().email({ tlds: { allow: false } }).lowercase().required(),
+});
+
+const forgotPasswordSchema = Joi.object({
+  email: Joi.string().email({ tlds: { allow: false } }).lowercase().required(),
+});
+
+const resetPasswordSchema = Joi.object({
+  email: Joi.string().email({ tlds: { allow: false } }).lowercase().required(),
+  otp: otpFieldSchema,
+  newPassword: passwordSchema,
 });
 
 const loginSchema = Joi.object({
@@ -78,15 +85,26 @@ const updateProfileSchema = Joi.object({
     .messages({
       'string.pattern.base': 'Phone number format is invalid',
     }),
-  profilePhoto: Joi.string().uri().optional().allow(null, '').messages({
-    'string.uri': 'Profile photo must be a valid URL',
-  }),
-}).min(1); // at least one field required for an update
+  profilePhoto: Joi.string()
+    .uri({ scheme: ['https'] })
+    .optional()
+    .allow(null, '')
+    .messages({
+      'string.uri': 'Profile photo must be a valid HTTPS URL',
+    }),
+  university: Joi.string().trim().max(100).optional().allow(null, ''),
+  department: Joi.string().trim().max(80).optional().allow(null, ''),
+  graduationYear: Joi.string().trim().max(20).optional().allow(null, ''),
+  bio: Joi.string().trim().max(300).optional().allow(null, ''),
+  vehicleDescription: Joi.string().trim().max(150).optional().allow(null, ''),
+}).min(1);
 
 module.exports = {
   registerSchema,
   verifyOtpSchema,
   resendOtpSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
   loginSchema,
   refreshTokenSchema,
   updateProfileSchema,
