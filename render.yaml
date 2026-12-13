@@ -30,6 +30,10 @@ services:
         sync: false
       - key: ALLOWED_ORIGIN_PATTERNS
         value: ^https://.*\.vercel\.app$
+      - key: BREVO_API_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT

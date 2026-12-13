@@ -19,6 +19,8 @@ const env = {
   SMTP_USER: process.env.SMTP_USER,
   SMTP_PASS: process.env.SMTP_PASS || process.env.SMTP_PASSWORD,
   SMTP_FROM: process.env.SMTP_FROM || process.env.SMTP_FROM_EMAIL,
+  BREVO_API_KEY: process.env.BREVO_API_KEY || '',
+  RESEND_API_KEY: process.env.RESEND_API_KEY || '',
   CLIENT_URL: process.env.CLIENT_URL || 'http://localhost:5173',
   ALLOWED_ORIGIN_PATTERNS: process.env.ALLOWED_ORIGIN_PATTERNS || '',
   GROQ_API_KEY: process.env.GROQ_API_KEY || '',
