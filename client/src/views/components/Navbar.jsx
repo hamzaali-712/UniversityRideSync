@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../controllers/useAuth';
-import { Menu, X, Plus, LogOut, ShieldCheck, User } from 'lucide-react';
+import { Menu, X, Plus, LogOut, User } from 'lucide-react';
 
 export default function Navbar() {
   const { isAuthenticated, user, logout } = useAuth();
@@ -44,20 +44,14 @@ export default function Navbar() {
         {/* Brand */}
         <Link
           to={isAuthenticated ? '/dashboard' : '/'}
-          className="flex items-center gap-2.5 group"
+          className="flex items-center shrink-0 group"
+          aria-label="UniRideSync Home"
         >
-          <div className="w-9 h-9 rounded-xl bg-[#C1F11D] border border-[#141413]/15 flex items-center justify-center overflow-hidden shadow-xs">
-            <img src="/logo.png" alt="UniRideSync" className="w-6 h-6 object-contain" />
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="font-display text-lg font-bold tracking-tight text-[#141413]">
-              UniRideSync
-            </span>
-            <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#141413] text-[#C1F11D]">
-              <ShieldCheck className="w-3 h-3" />
-              .edu Only
-            </span>
-          </div>
+          <img
+            src="/logo.png"
+            alt="UniRideSync — .edu Campus Carpooling"
+            className="h-9 sm:h-10 w-auto object-contain transition-transform duration-150 group-hover:scale-[1.02]"
+          />
         </Link>
 
         {/* Center Navigation */}

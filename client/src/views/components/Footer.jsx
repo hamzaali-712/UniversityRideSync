@@ -7,11 +7,12 @@ export default function Footer() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-8 pb-10 border-b border-[#D6D6CC]">
           <div className="col-span-2 md:col-span-1">
-            <Link to="/" className="inline-flex items-center gap-2.5 mb-3">
-              <div className="w-8 h-8 rounded-lg bg-[#C1F11D] border border-[#141413]/15 flex items-center justify-center">
-                <img src="/logo.png" alt="UniRideSync" className="w-5 h-5 object-contain" />
-              </div>
-              <span className="font-display text-lg font-bold tracking-tight">UniRideSync</span>
+            <Link to="/" className="inline-flex items-center mb-3" aria-label="UniRideSync Home">
+              <img
+                src="/logo.png"
+                alt="UniRideSync — .edu Campus Carpooling"
+                className="h-9 w-auto object-contain"
+              />
             </Link>
             <p className="text-sm text-[#52524C] leading-relaxed max-w-xs">
               Student-only campus ride coordination. Verified university emails, transparent fuel splits, and trusted peer commutes.
