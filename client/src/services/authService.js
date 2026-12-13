@@ -40,10 +40,15 @@ export async function login(email, password) {
 }
 
 export async function register(payload) {
-  return apiRequest('/auth/register', {
+  const data = await apiRequest('/auth/register', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+  if (data.data?.accessToken && data.data?.user) {
+    const mappedUser = saveSession(data.data.accessToken, data.data.refreshToken, data.data.user);
+    return { ...data, user: mappedUser };
+  }
+  return data;
 }
 
 export async function verifyOtp(email, otp) {

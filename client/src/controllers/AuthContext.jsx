@@ -32,7 +32,11 @@ export function AuthProvider({ children }) {
     setLoading(true);
     setError(null);
     try {
-      return await authService.register(payload);
+      const data = await authService.register(payload);
+      if (data.user) {
+        setUser(data.user);
+      }
+      return data;
     } catch (err) {
       setError(err.message);
       throw err;

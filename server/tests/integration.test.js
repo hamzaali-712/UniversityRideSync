@@ -54,6 +54,21 @@ describe('Integration Tests (PostgreSQL + Express 5)', () => {
     expect(res.body.db).toBe('connected');
   });
 
+  it('POST /api/v1/auth/register creates verified student session immediately without OTP', async () => {
+    const res = await request(app).post('/api/v1/auth/register').send({
+      name: 'New Student',
+      email: 'newstudent@cuiwah.edu.pk',
+      password: 'Password123',
+      university: 'COMSATS Wah',
+    });
+
+    expect(res.status).toBe(201);
+    expect(res.body.data.accessToken).toBeTruthy();
+    expect(res.body.data.refreshToken).toBeTruthy();
+    expect(res.body.data.user.isVerified).toBe(true);
+    expect(res.body.data.user.email).toBe('newstudent@cuiwah.edu.pk');
+  });
+
   it('supports full ride create, list, request, accept, and withdraw flow in Postgres', async () => {
     const createRes = await request(app)
       .post('/api/v1/rides')

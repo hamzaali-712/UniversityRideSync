@@ -123,26 +123,14 @@ const register = async ({ name, email, password, phone, university, department, 
     university: resolvedUniversity,
     department: department || null,
     graduationYear: graduationYear || null,
+    isVerified: true,
   });
 
-  const otp = generateOtp();
-  const otpHash = await bcrypt.hash(otp, OTP_SALT_ROUNDS);
-  const otpExpiry = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
-  await authRepository.setOtp(user._id, otpHash, otpExpiry);
-
-  try {
-    await sendOtpEmail(email, otp, 'verification');
-  } catch (mailErr) {
-    console.error('[Auth] Failed to send OTP email:', mailErr.message);
-    if (NODE_ENV === 'production') {
-      await authRepository.deleteUserById(user._id);
-      throw new ApiError(502, 'Could not deliver verification email. Please try again.', ERROR.INTERNAL_ERROR);
-    }
-  }
+  const session = await issueSessionTokens(user);
 
   return {
-    message: `Verification OTP sent to ${email}. Please check your university inbox.`,
-    userId: user._id,
+    message: 'Account created successfully. Welcome to UniRideSync!',
+    ...session,
   };
 };
 
