@@ -38,7 +38,8 @@ body {
 
 .font-display {
   font-family: 'Clash Display', 'Satoshi', system-ui, sans-serif;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.01em;
+  word-spacing: 0.04em;
 }
 
 .num-tabular {

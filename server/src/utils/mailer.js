@@ -23,6 +23,7 @@ const getTransporter = async () => {
       host: SMTP_HOST,
       port: Number(SMTP_PORT) || 587,
       secure: Number(SMTP_PORT) === 465,
+      family: 4,
       pool: true,
       maxConnections: 3,
       connectionTimeout: 5000,
