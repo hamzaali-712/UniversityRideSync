@@ -4,6 +4,14 @@ UniRideSync is a production-hardened PERN/React web application built exclusivel
 
 ---
 
+## Live Deployments
+
+- **Frontend (Vercel):** https://uniridesync.vercel.app
+- **Backend API (Render):** https://uniridesync-api.onrender.com
+- **API Health Check:** https://uniridesync-api.onrender.com/health
+
+---
+
 ## Core Architecture & Features
 
 - **University-Only Access Gate:** Enforces allowed academic email domains (`UNIVERSITY_EMAIL_DOMAIN`), 6-digit OTP verification with brute-force lockout, and real OTP-backed password reset.
@@ -49,7 +57,7 @@ npm run build
 - Set secret environment variables in Render:
   - `DATABASE_URL` (Supabase Session Pooler URI)
   - `SUPABASE_URL`
-  - `CLIENT_URL` (your Vercel production URL)
+  - `CLIENT_URL` (`https://uniridesync.vercel.app`)
   - `UNIVERSITY_EMAIL_DOMAIN` (e.g. `.edu,.edu.pk`)
   - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`
   - `GROQ_API_KEY` (optional, enables AI Ride Assistant)
@@ -58,7 +66,7 @@ npm run build
 - Import the repository in Vercel with **Root Directory** set to `client`.
 - Build command: `npm run build` · Output directory: `dist` (`client/vercel.json` handles SPA routing).
 - Set environment variable in Vercel:
-  - `VITE_API_URL=https://<your-render-service>.onrender.com/api/v1`
+  - `VITE_API_URL=https://uniridesync-api.onrender.com/api/v1`
   - `VITE_CURRENCY_LABEL=PKR` (optional)
 
 ---
